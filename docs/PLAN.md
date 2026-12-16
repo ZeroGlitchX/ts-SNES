@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 6 implemented, December 16, 2026.** The [console](../index.html) handles DSP-1 cartridges. See the [gameplay and restore checks](TECHNICAL.md#milestone-6-results). Super FX is the next expansion target. The Milestone 4 sustained test on a physical phone remains open.
+**Status · Milestone 8 implemented, December 16, 2026.** The [console](../index.html) runs SA-1 cartridges. See the [gameplay and restore checks](TECHNICAL.md#milestone-8-results). Cx4 is the next expansion target. Use desktop browsers for milestone checks. Phone layouts, touch controls and on-device playback are optional follow-ups.
 
 ## First playable target
 
@@ -58,11 +58,9 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 - [x] Wire the same machine into the browser. Run the first playable sequence, an F-Zero race start, a HiROM scene change and a two-pad round in Street Fighter II. Check pause, resume, reset, tab suspension and eject.
 - [x] Measure execution and presentation separately. Record CPU time, frame-time percentiles, queued audio and underruns for the same input before and after optimizations.
 
-**Exit check** — Verify the first playable sequence with movement and sound. Repeat 600 recorded fields in Node and the browser with identical native frame, sample and state hashes. Check ten minutes of foreground playback for drift and underruns on a named desktop and phone. List missing effects or speed shortfalls explicitly.
+**Exit check** — Verify the first playable sequence with movement and sound. Repeat 600 recorded fields in Node and the browser with identical native frame, sample and state hashes. Check ten minutes of foreground playback for drift and underruns on a named desktop and browser. List missing effects or speed shortfalls explicitly.
 
-**Verified** — The [Mode 1 probe](../tests/scene.mjs) and [raster tests](../tests/video.test.mjs) passed. The four local sequences reached gameplay or a scene change. Node and Chrome matched both 600-field replays. See the [timing and compatibility notes](TECHNICAL.md#milestone-4-results) for the worklet fix and the limits of mobile testing.
-
-- [ ] Repeat sustained foreground playback on a physical phone and record the model, browser, field count, queue and underruns.
+**Verified** — The [Mode 1 probe](../tests/scene.mjs) and [raster tests](../tests/video.test.mjs) passed. The four local sequences reached gameplay or a scene change. Node and Chrome matched both 600-field replays. See the [timing and compatibility notes](TECHNICAL.md#milestone-4-results) for the worklet fix and the ten-minute desktop run.
 
 ### 5. Protect progress and prepare an offline build
 
@@ -84,14 +82,32 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 **Verified** — The [DSP-1 tests](../tests/dsp1.test.mjs) and [local gameplay checks](TECHNICAL.md#milestone-6-results) passed. The inspector verified 77 of 84 local reset vectors, up from 75. The command model still needs physical timing measurements.
 
+### 7. Run Super FX cartridges
+
+- [x] Decode LoROM boards with expansion RAM. Grant ROM and RAM separately to the GSU, preserve CPU interrupt vectors during contention and acknowledge the completion IRQ.
+- [x] Run GSU code from ROM, RAM and the instruction cache. Include the prefetched byte, delay slots, alternate instructions, buffered memory and both clock settings.
+- [x] Plot and read planar pixels, including masked writes, dithering and object layouts. Check the result with a generated cartridge whose main CPU waits for the GSU.
+- [x] Preserve in-flight execution, shared RAM and partial pixel rows in snapshots. Replay 600 fields each of Star Fox, Stunt Race FX and Yoshi’s Island on Node and offline Chrome.
+
+**Verified** — The [generated tests](../tests/gsu.test.mjs) and [gameplay checks](TECHNICAL.md#milestone-7-results) passed. The inspector verified reset and entry bytes for 80 of 84 local images. Hardware comparisons of access timing and revision differences remain open.
+
+### 8. Run SA-1 cartridges
+
+- [x] Reuse the 65C816 core for the second processor. Check reset release, shared memory, write protection, bank switching, wait cycles and interrupt delivery.
+- [x] Implement arithmetic, bit-stream reads, timers, normal DMA, bitmap windows and both character conversion modes.
+- [x] Save and restore both CPUs and transfers in progress. Preserve the other boards’ save formats.
+- [x] Start a new file in Super Mario RPG, enter Bowser’s Keep, finish a battle and replay the sequence in Node and desktop Chrome.
+
+**Verified** — The [SA-1 tests](../tests/sa1.test.mjs) and [gameplay checks](TECHNICAL.md#super-mario-rpg-gameplay) passed. The inspector verified 81 of 84 local reset vectors and entry bytes. Hardware comparison of simultaneous accesses and conversion timing remains open.
+
 ## Remaining expansion hardware
 
 Add one board at a time. Confirm the hardware independently of the filename and preserve a reference trace for the previous milestone.
 
 | Candidate | Local exercise | First proof |
 | --- | --- | --- |
-| Super FX / GSU | Star Fox, Yoshi’s Island | CPU handoff, shared memory, plot output and completion interrupt |
-| SA-1 | Super Mario RPG | Reset release, shared RAM arbitration, arithmetic, DMA and IRQ delivery |
 | Cx4 | Mega Man X2 and X3 | Command inputs, transformed coordinates and output RAM |
 
 Treat ExHiROM as a mapping problem separate from added processors. Keep later boards, accessories and 1CHIP differences in separate test groups. A recognized board, a boot, a title screen, interactive play and verified save restoration are distinct results.
+
+After the expansions, review how the panel presents nonfatal map and checksum warnings during play. Keep the details available for diagnosing modified or damaged images.

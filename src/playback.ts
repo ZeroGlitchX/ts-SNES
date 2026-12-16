@@ -90,7 +90,7 @@ export class Playback {
 
     private readonly display = (now: number) => {
         const machine = this.machine!;
-        // With no worklet (including a locked AudioContext), keep video live.
+        // Keep video live while audio is unavailable or waiting for a gesture.
         // Drop host time after long stalls instead of running an unbounded loop.
         if (!this.audio.running) {
             const clock = machine.bus.clock;

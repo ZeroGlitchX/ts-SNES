@@ -10,6 +10,7 @@ export function regionFor(country: number): Region {
 // Separate chips, CPU revision 2. Master time never stops for bus stalls.
 // All deadlines are absolute. Events at a tick precede the bus sample at that tick.
 export class Timing {
+    accelerator?: { advance(ticks: number): void };
     ticks = 0;
     lineStart = 0;
     line = 0;
@@ -111,6 +112,7 @@ export class Timing {
             const cycles = Math.floor(phase / divisor);
             this.soundCycles += cycles;
             this.soundPhase = phase - cycles * divisor;
+            this.accelerator?.advance(next - this.ticks);
             this.ticks = next;
             if (cycles) this.sound?.(cycles);
             if (next === this.lineEnd) this.newLine();

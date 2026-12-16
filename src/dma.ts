@@ -84,6 +84,7 @@ export class Dma {
         const reverse = !!(this.r[base] & 128);
         const conflict = port === 0x2180 && bus.isWram(address);
         const valid = allowed(address);
+        if (valid) bus.cartridge.sa1?.occupy(address,8);
         bus.clock.consume(4);
         const value = reverse ? (conflict ? bus.residue : bus.dmaRead(port)) :
             valid ? bus.dmaRead(address) : 0;
@@ -151,6 +152,7 @@ export class Dma {
         const address = (this.r[base + 4] << 16) | offset;
         this.setWord(base + 8, offset + 1);
         const tick = this.bus.ticks;
+        if (allowed(address)) this.bus.cartridge.sa1?.occupy(address,8);
         this.bus.clock.consume(4);
         const value = allowed(address) ? this.bus.dmaRead(address) : 0;
         this.bus.clock.consume(4);

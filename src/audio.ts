@@ -34,6 +34,13 @@ export class PcmQueue {
         return true;
     }
 
+    // Leave a sample for interpolation across adjacent scheduled buffers.
+    // At the end of a finite stream render the last sample too.
+    outputFrames(end: boolean) {
+        const span = (this.frames - (end ? 0 : 1)) * this.rate - this.phase;
+        return Math.max(0, end ? Math.ceil(span / 32000) : Math.floor(span / 32000));
+    }
+
     render(left: Float32Array, right: Float32Array, gain: number, end = false) {
         const scale = gain / 32768;
         for (let i = 0; i < left.length; i++) {
@@ -104,17 +111,19 @@ type Source = (frames: number) => Int16Array | null;
 export class AudioOutput {
     private context?: AudioContext;
     private node?: AudioWorkletNode;
+    private bufferGain?: GainNode;
     private level = 0;
     underflows = 0;
     queued = 0;
 
     constructor(private readonly finished: (error?: string) => void) {}
-    get running() { return !!this.node && this.context?.state === "running"; }
+    get running() { return !!(this.node || this.bufferGain) && this.context?.state === "running"; }
     get active() { return !!this.context; }
 
     set gain(value: number) {
         this.level = value;
         this.node?.port.postMessage(value);
+        if (this.bufferGain) this.bufferGain.gain.value = value;
     }
 
     // A drop can precede the first user gesture permitted to start audio.
@@ -134,30 +143,85 @@ export class AudioOutput {
             this.node.disconnect();
             this.node = undefined;
         }
+        this.bufferGain?.disconnect();
+        this.bufferGain = undefined;
         if (ctx.state !== "closed") void ctx.close();
         this.finished(error);
+    }
+
+    // Plain HTTP can expose Web Audio without AudioWorklet. Keep three
+    // field-sized buffers scheduled on the audio clock. Each completion
+    // replaces just one buffer, even after a long main-thread stall.
+    private playBuffered(ctx: AudioContext, source: Source, size: number) {
+        const gain = this.bufferGain = ctx.createGain();
+        gain.gain.value = this.level;
+        gain.connect(ctx.destination);
+        const queue = new PcmQueue(ctx.sampleRate);
+        let next = 0, ending = false;
+        const schedule = (block: Int16Array | null) => {
+            if (block) queue.push(block);
+            ending = !block || block.length < size * 2;
+            const frames = queue.outputFrames(ending);
+            if (!frames) return this.stop();
+            const buffer = ctx.createBuffer(2, frames, ctx.sampleRate);
+            queue.render(buffer.getChannelData(0), buffer.getChannelData(1), 1, ending);
+            const player = ctx.createBufferSource();
+            player.buffer = buffer;
+            player.connect(gain);
+            const last = ending;
+            player.onended = () => {
+                if (ctx !== this.context) return;
+                if (last) return this.stop();
+                if (!ending) schedule(source(size));
+            };
+            const now = ctx.currentTime;
+            if (next && next < now) this.underflows++;
+            next = Math.max(now, next);
+            player.start(next);
+            next += buffer.duration;
+            this.queued = Math.round((next - now) * 32000);
+        };
+        // Prepare the initial fields before the first buffer starts.
+        const initial = source(size * 3);
+        if (!initial) return this.stop();
+        const samples = size * 2;
+        for (let i = 0; i < initial.length; i += samples) {
+            schedule(initial.subarray(i, i + samples));
+        }
     }
 
     async play(source: Source, blockSize: 532 | 640 = 532) {
         this.stop();
         this.underflows = 0;
-        const failure = "Sound requires AudioWorklet. Try a local file, localhost or HTTPS.";
+        const failure = "Could not start sound. Check browser audio permissions and try again.";
         let ctx: AudioContext | undefined;
         try {
             ctx = this.context = new AudioContext();
-            // A data URL also works from file:// where a blob can have an opaque origin.
-            const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(workletSource(blockSize));
-            await Promise.all([ctx.resume(), ctx.audioWorklet.addModule(url)]);
+            await ctx.resume();
             if (ctx !== this.context) return;
-            const node = this.node = new AudioWorkletNode(ctx, "ts-snes", {
-                numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]
-            });
+            let node: AudioWorkletNode | undefined;
+            if (ctx.audioWorklet && typeof AudioWorkletNode === "function") {
+                try {
+                    // A data URL also works from file:// where a blob can have an opaque origin.
+                    const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(workletSource(blockSize));
+                    await ctx.audioWorklet.addModule(url);
+                    if (ctx !== this.context) return;
+                    node = new AudioWorkletNode(ctx, "ts-snes", {
+                        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]
+                    });
+                } catch {
+                    // Module loading may be blocked even when Web Audio works.
+                    if (ctx !== this.context) return;
+                }
+            }
+            ctx.onstatechange = () => {
+                if (ctx === this.context && ctx?.state !== "running") this.stop();
+            };
+            if (!node) return this.playBuffered(ctx, source, blockSize);
+            this.node = node;
             const send = (frames: number) => {
                 const block = source(frames);
                 node.port.postMessage(block, block ? [block.buffer] : []);
-            };
-            ctx.onstatechange = () => {
-                if (ctx === this.context && ctx?.state !== "running") this.stop();
             };
             node.onprocessorerror = () => { if (this.node === node) this.stop(failure); };
             node.port.onmessage = ({data}) => {

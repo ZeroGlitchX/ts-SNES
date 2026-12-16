@@ -1,3 +1,5 @@
+import { Sa1 } from "./sa1.js";
+import { Gsu } from "./gsu.js";
 import { Dsp1 } from "./dsp1.js";
 import type { Timing } from "./timing.js";
 import { hash } from "fast-sha256";
@@ -152,7 +154,10 @@ function expansion(h: Candidate, maker: number): string {
 
 function unsupported(h: Candidate, subtype: number, maker: number): string | undefined {
     if (h.mapping === "ExHiROM") return "ExHiROM";
-    if (h.mapByte === 0x23) return "SA-1";
+    if (h.mapByte === 0x23) {
+        if (h.mapping === "LoROM" && (h.chipset === 0x34 || h.chipset === 0x35)) return;
+        return "SA-1 variant";
+    }
     if (h.mapByte === 0x22 || h.mapByte === 0x32) return "S-DD1";
     if (h.mapByte === 0x3a) return "SPC7110";
     if (h.chipset <= 2) return;
@@ -161,9 +166,11 @@ function unsupported(h: Candidate, subtype: number, maker: number): string | und
             const name = expansion(h, maker);
             return name === "DSP-1" ? undefined : name;
         }
-        case 1: return "Super FX";
+        case 1:
+            if (h.mapping === "LoROM" && h.mapByte === 0x20 && [0x13,0x14,0x15,0x1a].includes(h.chipset)) return;
+            return "Super FX variant";
         case 2: return "OBC-1";
-        case 3: return "SA-1";
+        case 3: return "SA-1 variant";
         case 4: return "S-DD1";
         case 5: return "S-RTC";
         case 15: if (subtype === 0x10) return "Cx4";
@@ -178,6 +185,8 @@ export class Cartridge {
     readonly romSize: number;
     readonly battery: boolean;
     dsp1?: Dsp1;
+    readonly gsu?: Gsu;
+    readonly sa1?: Sa1;
     private readonly rom: Uint8Array;
     private readonly ram: Uint8Array;
 
@@ -194,17 +203,37 @@ export class Cartridge {
         this.romSize = image.length - h.prefix;
         const board = unsupported(h, image[h.prefix + h.offset - 1], image[h.prefix + h.offset + 26]);
         if (board) throw new CartridgeError(board + " cartridges are not supported yet.", candidates);
-        if (this.romSize > 0x400000) throw new CartridgeError("This mapping exceeds 4 MiB.", candidates);
+        const sa1 = h.mapByte === 0x23;
+        if (sa1 && (h.ramCode < 1 || h.ramCode > 8)) throw new CartridgeError("Unsupported SA-1 BW-RAM size.", candidates);
+        if (!sa1 && this.romSize > 0x400000) throw new CartridgeError("This mapping exceeds 4 MiB.", candidates);
+        const fx = (h.chipset >> 4) === 1;
+        let size = h.ramCode;
+        if (fx) {
+            // Super FX uses expansion RAM ($FFBD), not the normal SRAM
+            // field. Early boards without an extended header have 32 KiB.
+            const title = h.prefix + h.offset;
+            size = image[title+26] === 0x33 ? image[title-3] : 5;
+            if (this.romSize > 0x200000 || size < 5 || size > 7 || h.ramCode) {
+                throw new CartridgeError("Unsupported Super FX memory layout.", candidates);
+            }
+        }
         const maxRamCode = h.mapping === "LoROM" ? 9 : 8;
-        if (h.chipset && h.ramCode > maxRamCode) throw new CartridgeError("Unsupported cartridge RAM size.", candidates);
-        this.battery = h.chipset === 2 || h.chipset === 5;
-        this.ram = new Uint8Array(h.chipset && h.ramCode ? 1024 << h.ramCode : 0);
+        if (h.chipset && size > maxRamCode) throw new CartridgeError("Unsupported cartridge RAM size.", candidates);
+        this.battery = [2,5,0x15,0x1a,0x35].includes(h.chipset);
+        this.ram = new Uint8Array(h.chipset && size ? 1024 << size : 0);
         // Copy even Node Buffers, whose slice() would retain the caller's storage.
         this.rom = new Uint8Array(image.subarray(h.prefix));
+        const read = (offset: number) => this.rom[mirror(offset,this.romSize)];
+        if (fx) this.gsu = new Gsu(read, this.ram);
+        if (sa1) this.sa1 = new Sa1(read, this.ram);
         this.identity = Array.from(hash(this.rom), b => b.toString(16).padStart(2, "0")).join("");
     }
 
+    get chip() { return this.sa1 ? "SA-1" : this.gsu ? "Super FX" : this.dsp1 ? "DSP-1" : ""; }
+
     connect(clock: Timing) {
+        clock.accelerator = this.gsu ?? this.sa1;
+        if (this.sa1) this.sa1.pal = clock.pal;
         if (this.header.chipset === 3 || this.header.chipset === 5) this.dsp1 = new Dsp1(clock);
     }
 
@@ -240,6 +269,8 @@ export class Cartridge {
 
     // The system bus has already claimed WRAM and I/O before consulting the board.
     read(bank: number, addr: number, peek = false): number | undefined {
+        if (this.sa1) return this.sa1.hostRead(bank << 16 | addr,peek);
+        if (this.gsu) return this.gsu.read(bank,addr);
         if (this.dsp1) {
             const port = this.dspPort(bank,addr);
             if (port) return port === 1 ? this.dsp1.read(peek) : this.dsp1.status();
@@ -254,6 +285,8 @@ export class Cartridge {
     }
 
     write(bank: number, addr: number, value: number) {
+        if (this.sa1) return this.sa1.hostWrite(bank << 16 | addr,value);
+        if (this.gsu) return this.gsu.write(bank,addr,value);
         if (this.dsp1 && this.dspPort(bank,addr) === 1) return this.dsp1.write(value);
         const ram = this.ramOffset(bank, addr);
         if (ram >= 0) this.ram[ram] = value;

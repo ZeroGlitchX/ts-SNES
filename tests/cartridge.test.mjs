@@ -56,7 +56,7 @@ test("tied headers require a mapping override, mismatched duplicates lose", () =
 });
 
 test("extra chips and ExHiROM report the unsupported board", () => {
-    for (const [chipset, name] of [[5,/DSP-2/], [0x13,/Super FX/], [0x35,/SA-1/], [0xf3,/Cx4/]]) {
+    for (const [chipset, name] of [[5,/DSP-2/], [0x16,/Super FX/], [0x35,/SA-1/], [0xf3,/Cx4/]]) {
         const data = probe("LoROM",{chipset});
         data[0x7fbf] = 0x10;
         assert.throws(() => new Snes(data), name);

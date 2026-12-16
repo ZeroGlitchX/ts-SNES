@@ -27,7 +27,7 @@ for (const file of files) {
         resets++;
         ids.add(identity);
         if (header.warnings.length) warnings++;
-        result = header.mapping + (snes.cartridge.dsp1 ? " + DSP-1" : "");
+        result = header.mapping + (snes.cartridge.chip ? " + " + snes.cartridge.chip : "");
         if (verbose || !directory) console.log(basename(file), result, "reset at $" + header.vector.toString(16), identity);
     } catch (error) {
         if (!(error instanceof CartridgeError)) throw error;

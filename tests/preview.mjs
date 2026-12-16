@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
+import { chromium, devices } from "playwright-core";
 import { pathToFileURL } from "node:url";
+import { toneProbe } from "./sound-probe.mjs";
 import { scene } from "./scene.mjs";
-import { probe, batteryProbe, dsp1Probe } from "./probe.mjs";
+import { probe, batteryProbe, dsp1Probe, gsuProbe, sa1Probe } from "./probe.mjs";
 import { mkdir, readFile } from "node:fs/promises";
+
+const mobile = process.argv.includes("--mobile");
+const viewports = [[1440,900],[1024,768],[1280,720],[870,720]];
+if (mobile) viewports.push([768,1024],[390,844],[320,640]);
 
 const browser = await chromium.launch({ channel: "chrome" });
 const failures = [];
@@ -11,30 +16,36 @@ let referenceScreen;
 const shots = process.env.SCREENSHOTS;
 if (shots) await mkdir(shots, {recursive: true});
 
+// Measure the signal immediately before the speakers on either audio path.
+function observeAudio() {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (destination, ...args) {
+        if (destination !== this.context.destination) return connect.call(this, destination, ...args);
+        window.outputNode = this.constructor.name;
+        const meter = window.meter = this.context.createAnalyser();
+        meter.fftSize = 512;
+        connect.call(this, meter);
+        return connect.call(meter, destination);
+    };
+    window.signal = () => {
+        if (!window.meter || window.meter.context.state !== "running") return false;
+        const samples = new Float32Array(window.meter.fftSize);
+        window.meter.getFloatTimeDomainData(samples);
+        return samples.some(value => Math.abs(value) > 0.0001);
+    };
+}
+
 async function check(path, standalone) {
-    const page = await browser.newPage({ hasTouch: true });
+    const page = await browser.newPage({ hasTouch: mobile });
     page.on("pageerror", e => failures.push(e.message));
     page.on("request", request => {
         const url = request.url();
         if (/^https?:/.test(url) || (standalone && !request.isNavigationRequest() && url.startsWith("file:"))) failures.push(url);
     });
     await page.context().setOffline(true);
+    await page.addInitScript(observeAudio);
     await page.addInitScript(() => {
         window.pads = [];
-        // Observe actual worklet output while Chrome is offline.
-        const connect = AudioWorkletNode.prototype.connect;
-        AudioWorkletNode.prototype.connect = function (destination) {
-            const meter = window.meter = this.context.createAnalyser();
-            meter.fftSize = 512;
-            connect.call(this, meter);
-            return meter.connect(destination);
-        };
-        window.signal = () => {
-            if (!window.meter || window.meter.context.state !== "running") return false;
-            const samples = new Float32Array(window.meter.fftSize);
-            window.meter.getFloatTimeDomainData(samples);
-            return samples.some(value => Math.abs(value) > 0.0001);
-        };
         Object.defineProperty(navigator, "getGamepads", {value: () => window.pads});
     });
     await page.goto(pathToFileURL(path).href);
@@ -50,23 +61,23 @@ async function check(path, standalone) {
     assert.deepEqual(await by("#art").evaluate(img => [img.naturalWidth, img.naturalHeight]), [256, 224]);
     const image = await by("canvas").screenshot();
     if (standalone) {
-        const master = await readFile("assets/standby.png", "base64");
-        const matches = await page.evaluate(async png => {
+        const webp = "data:image/webp;base64," + await readFile("assets/standby.webp", "base64");
+        const matches = await page.evaluate(async source => {
             const original = new Image();
-            original.src = "data:image/png;base64," + png;
+            original.src = source;
             await original.decode();
             const canvas = document.querySelector("canvas");
             const expected = canvas.cloneNode().getContext("2d");
-            expected.imageSmoothingQuality = "high";
-            expected.drawImage(original, 0, 0, 256, 224);
+            expected.drawImage(original, 0, 0);
             const pixels = canvas.getContext("2d").getImageData(0, 0, 256, 224).data;
-            return expected.getImageData(0, 0, 256, 224).data.every((byte, i) => byte === pixels[i]);
-        }, master);
-        assert.ok(matches, "Native standby artwork must preserve the original rendered pixels");
+            return document.querySelector("#art").src === source &&
+                expected.getImageData(0, 0, 256, 224).data.every((byte, i) => byte === pixels[i]);
+        }, webp);
+        assert.ok(matches, "Standalone page must embed and display the exact standby WebP");
         referenceScreen = image;
     } else assert.ok(image.equals(referenceScreen), "Preview artwork must match the standalone build");
     assert.equal(await by(".transport button:disabled, .state > :disabled").count(), 5);
-    for (const [width, height] of [[1440,900],[1024,768],[1280,720],[870,720],[768,1024],[390,844],[320,640]]) {
+    for (const [width, height] of viewports) {
         await page.setViewportSize({ width, height });
         const screen = await by("canvas").boundingBox();
         assert.ok(Math.abs(screen.width / screen.height - 8/7) < .001);
@@ -96,24 +107,26 @@ async function check(path, standalone) {
     await held("up","left","l","b","y");
     for (const key of ["ArrowUp","ArrowLeft","KeyQ","KeyZ","KeyA"]) await page.keyboard.up(key);
     await held();
-    const client = await page.context().newCDPSession(page);
-    const touch = async (type, touchPoints) => client.send("Input.dispatchTouchEvent",{type,touchPoints});
-    const point = async (selector, id, x=.5, y=.5) => {
-        const box = await by(selector).boundingBox();
-        return {x:box.x+box.width*x,y:box.y+box.height*y,id};
-    };
-    const combo = [await point(".dpad",1,.25,.25), await point("[data-pad=b]",2),
-        await point("[data-pad=y]",3), await point("[data-pad=r]",4)];
-    await touch("touchStart",combo);
-    await held("up","left","r","b","y");
-    combo[0] = await point(".dpad",1,.77,.8);
-    await touch("touchMove",combo);
-    await held("down","right","r","b","y");
-    await page.keyboard.down("KeyZ");
-    await touch("touchCancel",[]);
-    await held("b");
-    await page.keyboard.up("KeyZ");
-    await held();
+    if (mobile) {
+        const client = await page.context().newCDPSession(page);
+        const touch = async (type, touchPoints) => client.send("Input.dispatchTouchEvent",{type,touchPoints});
+        const point = async (selector, id, x=.5, y=.5) => {
+            const box = await by(selector).boundingBox();
+            return {x:box.x+box.width*x,y:box.y+box.height*y,id};
+        };
+        const combo = [await point(".dpad",1,.25,.25), await point("[data-pad=b]",2),
+            await point("[data-pad=y]",3), await point("[data-pad=r]",4)];
+        await touch("touchStart",combo);
+        await held("up","left","r","b","y");
+        combo[0] = await point(".dpad",1,.77,.8);
+        await touch("touchMove",combo);
+        await held("down","right","r","b","y");
+        await page.keyboard.down("KeyZ");
+        await touch("touchCancel",[]);
+        await held("b");
+        await page.keyboard.up("KeyZ");
+        await held();
+    }
     await page.keyboard.down("KeyX");
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await held();
@@ -129,6 +142,7 @@ async function check(path, standalone) {
     await click("#sound-test");
     await page.waitForFunction(() => window.signal() || !document.querySelector("#error").hidden, null, {timeout:3000});
     assert.equal(await by("#error").innerText(), "");
+    assert.equal(await page.evaluate(() => window.outputNode),"AudioWorkletNode");
     await click("#mute");
     await page.waitForFunction(() => !window.signal() && window.meter.context.state === "running", null, {timeout:1000});
     await click("#mute");
@@ -192,35 +206,52 @@ async function check(path, standalone) {
     await page.waitForFunction(() => window.oldMeter.context.state === "closed" &&
         window.meter !== window.oldMeter && window.snesStats().audio);
     const beforeBad = await stats();
-    for (const bad of [Buffer.alloc(0), Buffer.alloc(65536), probe("LoROM", {chipset:0x13})]) {
+    for (const bad of [Buffer.alloc(0), Buffer.alloc(65536), probe("LoROM", {chipset:0x35})]) {
         await select("bad.sfc",bad);
         await has("#error");
         assert.equal(await by("#info-title").innerText(),"Demo.SmC");
     }
-    assert.match(await by("#error").textContent(), /Super FX/);
+    assert.match(await by("#error").textContent(), /SA-1/);
     await page.waitForFunction(n => window.snesStats().fields > n && window.snesStats().audio, beforeBad.fields);
+    // A usable header with nonfatal warnings still replaces the game.
+    const unusual = probe("HiROM");
+    unusual[0xffd5] = 0x92;
+    await select("Unusual.sfc",unusual);
+    await has("#info-title:text-is('Unusual.sfc')");
+    await has("#error",false);
+    await has("#advisory");
+    assert.equal(await by("#advisory").innerText(),"Unusual map byte $92 · Payload checksum mismatch");
+    await page.waitForFunction(() => window.snesStats().fields > 4);
     await page.evaluate(bytes => {
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(new File([new Uint8Array(bytes)], "Test.SFC"));
         window.dispatchEvent(new DragEvent("drop", {dataTransfer}));
     }, Array.from(probe("HiROM")));
     await has("#info-title:text-is('Test.SFC')");
+    await has("#advisory",false);
     assert.equal(await by("#metadata").innerText(),"HiROM · 64 KiB · NTSC-U");
     await has("#error",false);
-    await select("Math.sfc",dsp1Probe());
-    await has("#info-title:text-is('Math.sfc')");
-    assert.equal(await by("#metadata").innerText(),"HiROM · 64 KiB · NTSC-U · DSP-1");
-    await page.waitForFunction(() => window.snesStats().fields > 4);
-    await click("#pause-btn");
-    const saved = await stats();
-    await page.keyboard.press("F5");
-    await has("#save-notice:text-is('Quick state saved.')");
-    await click("#pause-btn");
-    await page.waitForFunction(n => window.snesStats().fields > n+3, saved.fields);
-    await click("#pause-btn");
-    await page.keyboard.press("F8");
-    await has("#save-notice:text-is('Quick state loaded.')");
-    assert.equal((await stats()).ticks,saved.ticks);
+    for (const [image,metadata] of [
+        [dsp1Probe(),"HiROM · 64 KiB · NTSC-U · DSP-1"],
+        [gsuProbe(),"LoROM · 64 KiB · NTSC-U · Super FX"],
+        [sa1Probe(),"LoROM · 64 KiB · NTSC-U · SA-1"]
+    ]) {
+        await select("Math.sfc",image);
+        await has("#info-title:text-is('Math.sfc')");
+        assert.equal(await by("#metadata").innerText(),metadata);
+        await page.waitForFunction(() => window.snesStats().fields > 4);
+        await click("#pause-btn");
+        const saved = await stats();
+        await page.keyboard.press("F5");
+        await has("#save-notice:text-is('Quick state saved.')");
+        await click("#pause-btn");
+        await page.waitForFunction(n => window.snesStats().fields > n+3, saved.fields);
+        await click("#pause-btn");
+        await page.keyboard.press("F8");
+        await has("#save-notice:text-is('Quick state loaded.')");
+        assert.equal((await stats()).ticks,saved.ticks);
+        await click("#eject");
+    }
     const european = probe("LoROM", {region:2});
     await select("Regional.sfc", european);
     await has("#info-title:text-is('Regional.sfc')");
@@ -343,7 +374,7 @@ async function checkGamepads(page, click, has) {
     await press(1,0);
     await has("[data-pad=b].held");
     await press(1,-1);
-    await page.setViewportSize({width:390,height:844});
+    if (mobile) await page.setViewportSize({width:390,height:844});
     await click("#pad-setup");
     await has("[data-bind=a]");
     assert.ok(await page.locator("#pad-dialog").evaluate(d => d.scrollWidth <= d.clientWidth));
@@ -354,7 +385,46 @@ async function checkGamepads(page, click, has) {
     await click("#pad-cancel");
 }
 
+async function checkHttpSound() {
+    const page = await browser.newPage(mobile ? devices["Pixel 7"] : {});
+    page.on("pageerror", error => failures.push(error.message));
+    await page.context().setOffline(true);
+    // A non-loopback HTTP origin exercises Chrome's real secure-context gate.
+    const url = "http://ts-snes.test/";
+    await page.route(url, route => route.fulfill({path:"dist/ts-SNES.html",contentType:"text/html"}));
+    await page.addInitScript(observeAudio);
+    await page.goto(url);
+    assert.equal(await page.evaluate(() => isSecureContext),false);
+    const activate = selector => mobile ? page.tap(selector,{timeout:3000}) : page.click(selector,{timeout:3000});
+    const audible = () => page.waitForFunction(() => window.signal(), null, {timeout:3000});
+    await activate("#sound-test");
+    await audible();
+    assert.equal(await page.evaluate(() => window.outputNode),"GainNode");
+    await page.waitForSelector("#sound-test:text-is('Test')",{timeout:3000});
+    assert.equal(await page.isVisible("#error"),false);
+    for (const region of [1,2]) {
+        await page.setInputFiles("#rom-file", {name:"Tone.sfc", mimeType:"application/octet-stream", buffer:toneProbe(region)});
+        await page.waitForFunction(() => window.snesStats().fields > 30 && window.signal(),null,{timeout:4000});
+        await activate("#mute");
+        await page.waitForFunction(() => !window.signal() && window.snesStats().audio);
+        await activate("#mute");
+        await audible();
+        await activate("#pause-btn");
+        const paused = await page.evaluate(() => window.snesStats());
+        assert.equal(paused.audio,false);
+        await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(() => window.snesStats().ticks),paused.ticks);
+        await activate("#pause-btn");
+        await audible();
+        await activate("#eject");
+        await page.waitForFunction(() => window.meter.context.state === "closed");
+    }
+    await page.close();
+    console.log(mobile ? "Mobile" : "Desktop", "HTTP passed sound test, NTSC and PAL playback, mute, pause, resume and eject.");
+}
+
 try {
+    await checkHttpSound();
     await check("dist/ts-SNES.html",true);
     await check("index.html",false);
     assert.deepEqual(failures,[]);
@@ -377,9 +447,11 @@ async function checkSaves(page, select, click, has, stats, standalone) {
     if (standalone) assert.equal(await readRed(),8);
     assert.equal(await page.locator("#save-slot option").count(),9);
     const original = await stats();
-    await page.setViewportSize({width:320,height:640});
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.setViewportSize({width:1024,height:768});
+    if (mobile) {
+        await page.setViewportSize({width:320,height:640});
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.setViewportSize({width:1024,height:768});
+    }
     await key("Shift+Digit9");
     await notice("Slot 9 saved.");
     await key("F5");

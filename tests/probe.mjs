@@ -10,7 +10,7 @@ export const program = Uint8Array.of(
     0x80, 0xfe                    // BRA self
 );
 
-export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1, mapByte, maker } = {}) {
+export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1, mapByte, maker, expansion, irq } = {}) {
     const offset = { LoROM: 0x7fc0, HiROM: 0xffc0, ExHiROM: 0x40ffc0 }[mapping];
     const h = new DataView(bytes.buffer, bytes.byteOffset + offset, 64);
     bytes.set(Buffer.from("TS-SNES RESET PROBE".padEnd(21)), offset);
@@ -20,6 +20,8 @@ export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x80
     h.setUint8(24, ramCode);
     h.setUint8(25, region);
     if (maker !== undefined) h.setUint8(26, maker);
+    if (expansion !== undefined) bytes[offset-3] = expansion;
+    if (irq !== undefined) h.setUint16(62, irq, true);
     h.setUint16(28, 0xffff, true);
     h.setUint16(30, 0, true);
     h.setUint16(60, vector, true);
@@ -100,4 +102,57 @@ export function dsp1Probe(mapping = "HiROM") {
         0x9c,0x21,0x21,0x8d,0x22,0x21,0x9c,0x22,0x21,
         0xa9,15,0x8d,0x00,0x21,0x80,0xfe
     ]});
+}
+
+// Run a GSU routine from game pak RAM while the 65C816 stays in ROM.
+// The IRQ handler acknowledges STOP and displays the recovered pixel in red.
+export function gsuProbe() {
+    const code = [0x78];
+    const write = (addr,v) => code.push(0xa9,v,0x8d,addr & 255,addr >> 8);
+    write(0x2100,128);
+    [0xa0,3,0x4e,0x4c,0xe1,0x3d,0x4c,0,1].forEach((v,i) => write(0x6400+i,v));
+    write(0x3034,0x70);
+    write(0x303a,8);
+    write(0x301e,0);
+    code.push(0x58); // CLI
+    write(0x301f,4);
+    code.push(0xcb,0x80,0xfe); // WAI, BRA self
+    while (code.length < 256) code.push(0xea);
+    code.push(
+        0xad,0x31,0x30,0x85,0,       // acknowledge, save status
+        0x9c,0x21,0x21,              // CGADD
+        0xad,0x00,0x30,0x8d,0x22,0x21,0x9c,0x22,0x21,
+        0xa9,15,0x8d,0,0x21,0x40    // show, RTI
+    );
+    return probe("LoROM",{chipset:0x13,irq:0x8100,code});
+}
+
+// The host uploads a program, releases the SA-1 and waits. The SA-1
+// multiplies 3 by 7, stores the result in BW-RAM and interrupts the host.
+export function sa1Probe(prefix = false) {
+    const code = [0x78];
+    const set = (address,value) => code.push(0xa9,value,0x8d,address & 255,address >> 8);
+    set(0x2100,128);
+    set(0x2229,1);
+    const routine = [
+        0xa9,128,0x8d,0x27,0x22,     // enable BW-RAM writes
+        0xa9,3,0x8d,0x51,0x22,0x9c,0x52,0x22,
+        0xa9,7,0x8d,0x53,0x22,0x9c,0x54,0x22,
+        0xea,0xad,0x06,0x23,0x8f,0,0,0x40,
+        0xa9,0x85,0x8d,9,0x22,0xdb
+    ];
+    routine.forEach((v,i) => set(0x3000+i,v));
+    set(0x2203,0);
+    set(0x2204,0);
+    set(0x2201,128);
+    code.push(0x58);                // CLI
+    set(0x2200,0);
+    code.push(0xcb,0x80,0xfe);      // WAI, BRA self
+    while (code.length < 256) code.push(0xea);
+    code.push(0xad,0,0x23,0x85,0); // save SFR before acknowledging
+    set(0x2202,128);
+    code.push(0x9c,0x21,0x21,0xaf,0,0,0x40,0x8d,0x22,0x21,0x9c,0x22,0x21);
+    set(0x2100,15);
+    code.push(0x40);
+    return probe("LoROM",{prefix,mapByte:0x23,chipset:0x35,ramCode:5,irq:0x8100,code});
 }

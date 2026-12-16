@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Implementation plan](PLAN.md) · [Hardware references](#hardware-references)
 
-**Milestone 6 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results) and [DSP-1 results](#milestone-6-results).
+**Milestone 8 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results), [DSP-1 results](#milestone-6-results), [Super FX results](#milestone-7-results) and [SA-1 results](#milestone-8-results).
 
 ## Console preview
 
@@ -14,9 +14,11 @@ Run `npm ci`, `npm run typecheck`, `npm test` and `npm run test:browser` with No
 
 ### Standby artwork and packaging
 
-The [artwork build](../scripts/build-art.mjs) draws the 1341 × 1173 master PNG with the original high-quality canvas scaling and exports the resulting 256 × 224 pixels as lossless WebP. It verifies the decoded RGBA bytes before writing the small asset. Regenerate it with `npm run build:art` when changing the master. Normal builds use the checked-in WebP. Offline tests compare it with a fresh rendering of the master and compare the preview with the standalone screen.
+The current 256 × 224 standby WebP was exported in GIMP at 95% quality. The file is 27,282 bytes and adds 36,376 Base64 bytes to the standalone page. `npm run build` embeds it directly. Offline tests check the exact embedded bytes and decoded canvas pixels against the WebP, then compare the preview and standalone screens.
 
-This reduced the embedded image from 2,679,748 to 140,144 Base64 bytes. The complete standalone file went from 2,835,824 to 295,991 bytes in the save UI cleanup. The packager writes `dist/ts-SNES.html` and exposes `dist/app/index.html` via a hard link where supported, with a copy fallback. Either path can be copied as an independent offline page.
+The optional [artwork build](../scripts/build-art.mjs) scales the 1341 × 1173 master PNG in Chrome, checks every decoded RGBA byte and overwrites the working WebP with a lossless version. That earlier version used 140,144 Base64 bytes, down from 2,679,748 for the master. The Milestone 7 standalone page with the GIMP export was 211,832 bytes.
+
+The packager writes `dist/ts-SNES.html` and exposes `dist/app/index.html` via a hard link where supported, with a copy fallback. Either path can be copied as an independent offline page.
 
 ## Hardware references
 
@@ -62,10 +64,12 @@ One DOM-independent [Snes](../src/snes.ts) instance owns all mutable machine sta
 | `bus.ts`, `cpuIo.ts` | Mapping, 128 KiB WRAM, open-bus state, access times, multiply/divide and interrupt latches | A status read can acknowledge a flag. A debugger peek cannot. |
 | `cartridge.ts` | Detection, normalized identity, ROM mirroring, SRAM and optional board devices | Mapping, save bounds and unsupported-board report |
 | `dsp1.ts` | Cartridge command port, word deadlines, fixed-point transforms and camera | Poll a multiplication and transfer the result into CGRAM |
+| `gsu.ts` | Super FX processor, instruction cache, memory grants and pixel rows | STOP wakes the main CPU after a plotted pixel is read back |
+| `sa1.ts` | Second 65C816 bus, memory arbitration, timers, interrupts, math, bit stream and DMA | A cartridge routine wakes the main CPU after writing a product to BW-RAM |
 | `dma.ts` | Shared channel registers, transfer phases, HDMA tables and arbitration | CPU waits while the beam and sound continue |
 | `ppu.ts`, `video.ts` | Memory ports, counters, fetch/latch state, layer priority, windows and pixel output | An HDMA write changes only the affected lines or pixels |
 | `spc700.ts`, `smp.ts`, `dsp.ts` | Sound instructions, boot overlay, audio RAM, ports, timers, voices and echo | An uploaded program answers and produces known samples |
-| `audio.ts` | Native PCM queue, sample rate conversion, worklet and test chime | Mute leaves DSP output and echo history unchanged |
+| `audio.ts` | Native PCM queue, sample rate conversion, worklet, scheduled buffers and test chime | Mute leaves DSP output and echo history unchanged |
 | `cpuIo.ts` (controllers) | Strobe, latched bits, serial shifts and automatic polling | Manual and automatic reads agree on held inputs |
 | `playback.ts` | Host pacing, conversion from 15-bit pixels, presentation and measurements | Browser scaling leaves native pixels unchanged |
 | `state.ts` | Bounded encoding and validation of complete machine state | Exact future replay, including pending work |
@@ -237,7 +241,11 @@ Use the [INIDISP hardware experiments](https://www.undisbeliever.net/snesdev/reg
 
 [AudioOutput](../src/audio.ts) embeds its AudioWorklet as a data URL for offline use. The worklet reserves space for every outstanding request of 532 native stereo frames for NTSC or 640 for PAL. It holds up to 2,048 native stereo frames (64 ms), linearly resamples with a retained fractional phase and applies volume after emulation. Starvation fills the remaining output with silence and increments an underflow counter. Stopping, hiding the page, replacing a file or ejecting discards the node and its queue. The standby chime uses a private sound machine.
 
-[Playback](../src/playback.ts) advances whole fields on audio demand and retains surplus PCM between requests. A bounded presentation queue spreads batched updates over animation frames. If the browser blocks or lacks AudioWorklet, a master-tick deadline with bounded catch-up paces silent video. Mute changes only host gain. A manual pause survives a tab switch.
+Browsers restrict [AudioWorklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet) to secure contexts. When the worklet is missing or its module fails to load, the chime and cartridge playback both use [scheduled stereo buffers](https://developer.mozilla.org/en-US/docs/Web/API/AudioBufferSourceNode/start). The fallback converts the same 32 kHz stream at the output rate and retains interpolation state across buffers. It prepares three blocks before starting, then replaces one as each finishes. A gain node controls the queued sound. If the main thread stalls beyond the queued audio, the next buffer starts at the current audio time and the underrun counter advances.
+
+The [browser suite](../tests/preview.mjs) serves the standalone page through an intercepted, non-loopback HTTP origin in offline desktop Chrome. The optional `--mobile` flag uses a Pixel 7 profile for this check and enables narrow layouts and multi-touch tests on both pages. It checks that the page is outside a secure context and measures the signal before the audio destination. The [generated cartridge](../tests/sound-probe.mjs) uploads a looping waveform and an SPC700 player for NTSC and PAL. The file-based checks still exercise the worklet.
+
+[Playback](../src/playback.ts) advances whole fields on audio demand and retains surplus PCM between requests. A bounded presentation queue spreads batched updates over animation frames. If Web Audio is unavailable or waiting for user interaction, a master-tick deadline with bounded catch-up paces silent video. Mute changes only host gain. A manual pause survives a tab switch.
 
 ### Milestone 3 checks
 
@@ -296,7 +304,7 @@ Measurements used Node 22.22.1 and headless Chrome 159.0.8154.58 on an AMD Ryzen
 
 The initial limit of one outstanding request starved the worklet when the host processed several quanta at once. Reserving space for all requests in flight fixed that case. [Regression tests](../tests/worklet.test.mjs) simulate 1,024-sample callbacks at 44.1 and 48 kHz. Reusing an eight-pixel tile row and converting through a 32,768-entry RGBA table reduced presentation cost. In a separate Node run over the same 600 neutral fields after 120 warm-up fields, process CPU time averaged 6.39 ms per field before the renderer optimization and 6.29 ms after. The original and optimized cores matched on the 600 gameplay fields. Small CPU changes may reflect measurement noise.
 
-Run `npm run bench -- "roms/Super Mario World.smc" 600 desktop` to repeat the sustained test. The final run ended at field counter 36,183 including warm-up. Emulated time measured 600,061.76 ms against 600,061.90 ms of wall time. The difference at minute checkpoints ranged from −7.30 to +24.14 ms as the queue refilled. This measures pacing, not end-to-end audio latency. The desktop test completed after interrupted earlier attempts. The mobile row is the last complete checkpoint of an interrupted run on the desktop using the Pixel 7 profile. A ten-minute test on an actual phone is still required. Use `window.snesStats()` to sample time, counts, pending audio and costs on device.
+Run `npm run bench -- "roms/Super Mario World.smc" 600 desktop` to repeat the sustained test. The final run ended at field counter 36,183 including warm-up. Emulated time measured 600,061.76 ms against 600,061.90 ms of wall time. The difference at minute checkpoints ranged from −7.30 to +24.14 ms as the queue refilled. This measures pacing, not end-to-end audio latency. The desktop test completed after interrupted earlier attempts. The mobile row is the last complete checkpoint of an interrupted run on the desktop using the Pixel 7 profile. For optional testing on a phone, use `window.snesStats()` to sample time, counts, pending audio and costs on the device.
 
 
 ## Milestone 5 results
@@ -333,7 +341,7 @@ In an isolated offline Chrome profile, the two builds loaded each other's slots 
 | NTSC-J | Mario no Super Picross reached data selection with scripted input. |
 | PAL | Donkey Kong Country 2 reached the deck of Gangplank Galleon. Super Metroid reached its multilingual opening after file selection. Both previously stopped at region checks. |
 
-The 75 accepted local headers selected 64 NTSC-U, four NTSC-J and seven PAL profiles. For all 75, a snapshot after five fields reproduced the exact serialized state immediately and after advancing both machines one more field. This checks early startup only. That run excluded the nine images unsupported in Milestone 5. A 12-second offline desktop Chrome run of PAL Donkey Kong Country 2 recorded zero audio underruns and a 9.1 ms 95th-percentile execution time. Sustained testing on a physical phone remains open.
+The 75 accepted local headers selected 64 NTSC-U, four NTSC-J and seven PAL profiles. For all 75, a snapshot after five fields reproduced the exact serialized state immediately and after advancing both machines one more field. This checks early startup only. That run excluded the nine images unsupported in Milestone 5. A 12-second offline desktop Chrome run of PAL Donkey Kong Country 2 recorded zero audio underruns and a 9.1 ms 95th-percentile execution time.
 
 ### Super Ghouls ’n Ghosts
 
@@ -345,7 +353,7 @@ The local image has country code 1 (NTSC-U). Gameplay showed the status strip ab
 
 ### DSP-1 board and timing
 
-The [cartridge decoder](../src/cartridge.ts) selects a board using the map, chipset, maker and normalized image size. The [SNESdev board overview](https://snes.nesdev.org/wiki/DSP_Expansion) and [Snes9x mapping code](https://github.com/snes9xgit/snes9x/blob/master/memmap.cpp) help distinguish DSP programs that share a header type. The inspector now verifies reset vectors and entry bytes for 77 distinct payloads out of 84 local files. The two additions are NTSC-U DSP-1 boards. Three Super FX, two Cx4, one SA-1 and one ExHiROM file remain unsupported. Five of the accepted files have warnings.
+The [cartridge decoder](../src/cartridge.ts) selects a board using the map, chipset, maker and normalized image size. The [SNESdev board overview](https://snes.nesdev.org/wiki/DSP_Expansion) and [Snes9x mapping code](https://github.com/snes9xgit/snes9x/blob/master/memmap.cpp) help distinguish DSP programs that share a header type. The Milestone 6 inspector verified reset vectors and entry bytes for 77 distinct payloads out of 84 local files. The two additions are NTSC-U DSP-1 boards. That run excluded three Super FX, two Cx4, one SA-1 and one ExHiROM image. Five of the accepted files have warnings.
 
 | Board | Banks, including mirrors | Data (DR) | Status (SR) |
 | --- | --- | --- | --- |
@@ -380,6 +388,78 @@ npm run replay -- "roms/Super Mario Kart.smc" kart
 Snapshots after 1,695 and 2,450 fields respectively restored on the corresponding images with copier prefixes removed. Each matched the uninterrupted machine for 120 more fields of video, audio and master time and produced identical final snapshot bytes. Super Mario Kart also passed a separate battery round trip.
 
 In a fresh offline Chrome profile, both games reloaded slot 6 at the saved master tick after a page reload and resumed play. Over separate 600-field windows in the standalone desktop page, Pilotwings took 5.5 ms median and 8 ms at the 95th percentile per field. Super Mario Kart took 6 ms and 9 ms respectively. Both recorded zero audio underruns during those windows. These short checks do not establish sustained mobile performance.
+
+## Milestone 7 results
+
+### Super FX boards and timing
+
+The [cartridge decoder](../src/cartridge.ts) accepts LoROM map byte `$20` with types `$13`, `$14`, `$15` and `$1A` up to 2 MiB. The extended header (maker `$33`) gives the expansion RAM size at `$FFBD`. Codes 5–7 select 32, 64 or 128 KiB. Older headers default to 32 KiB. Types `$15` and `$1A` persist this RAM on battery. Layouts with separate CPU backup RAM at `$FFD8` are unsupported. The [inspector](../scripts/inspect.mjs) verified reset vectors and entry bytes for 80 distinct payloads in 84 local files, up from 77 in Milestone 6. Five had warnings. The four remaining files require Cx4 (two), SA-1 or ExHiROM.
+
+[Nintendo Book II, section 2, chapters 3–9](https://floating.muncher.se/bot/manual/book2_text.pdf) describes GSU programming, registers, instruction timing and graphics. [fullSNES](https://patrickjohnston.org/ASM/ROM%20data/snestek.htm), [SnesLab](https://www.sneslab.net/wiki/GSU) and the [ares Super FX implementation](https://github.com/ares-emulator/ares/tree/master/ares/sfc/coprocessor/superfx) provide additional detail on mapping, bus ownership and the instruction pipeline.
+
+- In banks `$00–3F` and `$80–BF`, the CPU sees GSU ports at `$3000–34FF`, the first 8 KiB of shared RAM at `$6000–7FFF` and LoROM at `$8000–FFFF`. Banks `$40–5F` and `$C0–DF` map ROM linearly. Banks `$70–71` and `$F0–F1` map shared RAM.
+- The [GSU](../src/gsu.ts) advances on the [master clock](../src/timing.ts), including DMA, memory refresh and CPU waits. R15's high byte starts execution. SCMR grants ROM and RAM separately. While the GSU owns ROM, the CPU reads a fixed vector pattern. While it owns RAM, CPU reads return open bus and writes have no effect. STOP can interrupt the CPU. Reading `$3031` acknowledges only the GSU interrupt.
+- The pipeline prefetches a byte before executing a branch, so the following instruction runs in the delay slot. The 512-byte cache holds 32 lines. A cached byte costs two master ticks at normal speed or one at high speed. An external byte costs six or five ticks respectively. R14 initiates a buffered ROM read. A word store queues the low byte at the requested address and the high byte at the other address in the same aligned word.
+- PLOT buffers two rows of eight pixels. A partial row preserves untouched bits in each plane. RPIX flushes both rows before reading RAM. Tests exercise transparency, dithering, 2/4/8-bit planes, screen heights of 128, 160 and 192 pixels and object tile order.
+
+**Accuracy limits.** All boards currently report version 4. The model charges transfer time for cache fills and pixel writeback but commits a line or row as a group. Changing ownership partway through a transfer may differ on a physical cartridge. Chip revisions, bus timing and these transitions still need hardware measurements.
+
+### Processor and save checks
+
+The [generated tests](../tests/gsu.test.mjs) include a cartridge that uploads a GSU program to RAM, waits on the 65C816, then displays the pixel value returned by the GSU after its STOP interrupt. A separate local comparison exercised 16,384 deterministic cases across all 256 opcode bytes and four ALT settings against the [ares instruction implementation](https://github.com/ares-emulator/ares/blob/master/ares/component/processor/gsu/instructions.cpp). Registers, arithmetic flags, bank selection and RAM transfer data agreed. That comparison used simulated memory and pixel operations and excluded timing.
+
+[Snapshot format 3](../src/state.ts) applies only to Super FX slots. It preserves the register latch, instruction pipeline, cache, pending transfers, partial pixel rows and shared RAM. Ordinary slots and all battery records keep format 1. DSP-1 slots keep format 2.
+
+### Super FX gameplay checks
+
+Local NTSC-U checks reached interactive training in Star Fox, acceleration and steering in a Stunt Race FX race, and walking and jumping in the Yoshi’s Island tutorial. Node 22.22.1 and offline Chrome 159.0.8154.58 agreed on all 600 fields per game. Each row gives the final field's hashes and the number of nonzero stereo pairs over the whole interval.
+
+| Game | Fields | Final master tick | Video / audio / state | Nonzero pairs |
+| --- | ---: | ---: | --- | ---: |
+| Star Fox | 1,500–2,099 | 750,468,616 | 1368823683 / 2610484254 / 117273620 | 319,449 |
+| Stunt Race FX | 2,500–3,099 | 1,108,192,596 | 3484717391 / 1651296328 / 2790397673 | 319,467 |
+| Yoshi’s Island | 4,500–5,099 | 1,823,281,346 | 4216171351 / 661750998 / 2850482759 | 319,473 |
+
+```sh
+npm run replay -- "roms/Star Fox.smc" starfox
+npm run replay -- "roms/Stunt Race FX.smc" stunt
+npm run replay -- "roms/Yoshi's Island.smc" yoshi
+```
+
+Separate saves taken with the GSU running at fields 1,502, 2,501 and 4,500 restored on images without the copier prefix. Each matched the uninterrupted machine for the remaining fields of video, audio and master time, down to the final snapshot bytes. Both battery-backed games also passed a battery round trip. Super Mario World and Super Mario Kart reproduced their prior 600-field results.
+
+In desktop Chrome with a Pixel 7 viewport, the standalone page ran 601 Star Fox training fields at 1.001× speed with zero audio underruns. Field time was 8.1 ms median and 10.1 ms at the 95th percentile. After a full reload, slot 5 resumed from master tick 752,271,700. Physical phone performance and full playthroughs remain unverified.
+
+## Milestone 8 results
+
+### SA-1 cartridge and clocks
+
+The [cartridge decoder](../src/cartridge.ts) recognizes [SA-1 headers](https://wiki.superfamicom.org/sa-1) at the LoROM location with map byte `$23` and type `$34` or `$35`. The latter has battery-backed BW-RAM. The supported layout has up to 8 MiB of ROM and 2–256 KiB of BW-RAM. The header determines the board independently of the filename.
+
+[Nintendo Book II, section 1](https://floating.muncher.se/bot/manual/book2_text.pdf#page=16) describes the shared buses, register ownership, interrupts and wait cycles in chapters 2–5. The [SA-1](../src/sa1.ts) runs a second instance of the [65C816 core](../src/cpu.ts). Each processor has its own registers, stack, interrupts and bus. The host starts the cartridge CPU by programming `$2203–04` and releasing reset at `$2200`. Messages and interrupt flags travel in both directions. The host can also redirect its native NMI and IRQ vectors.
+
+- The cartridge advances during main CPU work, DMA, refresh and waits. An internal cycle takes two master ticks. BW-RAM costs four. Access to a device in use by the host adds a wait. Jumps and taken branches to odd ROM addresses account for discarded prefetch data.
+- Each CPU sees 2 KiB of I-RAM at `$3000–37FF` with separate page write masks. The SA-1 also sees this memory at `$0000–07FF`. The two `$6000–7FFF` windows can select different BW-RAM pages. Bitmap accesses address individual 2- or 4-bit pixels. Four Super MMC registers select 1 MiB ROM regions for the linear banks and optionally for the corresponding half banks.
+- The H/V and linear timers latch both counts on a low H read. Multiplication and division take five SA-1 cycles. Signed 40-bit accumulation takes six. The variable-length data port supports manual shifts and automatic advance on high-byte reads. The [SnesLab hardware tests](https://sneslab.net/wiki/SA-1_Hardware_Behavior) inform the zero-divisor result, even ROM bit-stream start and open-bus behavior. The [ares implementation](https://github.com/ares-emulator/ares/tree/master/ares/sfc/coprocessor/sa1) provided a cross-check for bank projection, BW-RAM protection and planar conversion.
+- [Normal DMA](https://www.backoldgaming.com/data/medias/files/documents/book2.pdf#page=88) transfers a byte in two master ticks from ROM to I-RAM or four for routes involving BW-RAM before contention. CPU priority permits concurrent execution during transfers between the RAMs. Completion sets the cartridge DMA interrupt flag. Type 1 character conversion exposes tiles from packed BW-RAM to host DMA. Type 2 accepts successive rows of eight pixels in the bitmap registers.
+
+**Limits.** The scheduler executes complete cartridge CPU instructions and queues writes until their bus times. Reads within the last instruction can run ahead of the host. Wait penalties, concurrent DMA arbitration, character conversion buffering and reads during an unfinished calculation still need physical comparison. Conversion happens a tile or row at a time. Only the NTSC-U Super Mario RPG image was exercised as a local SA-1 game.
+
+### SA-1 tests and saves
+
+The [generated tests](../tests/sa1.test.mjs) include a 65C816 program that uploads a routine, releases the cartridge CPU and waits. The SA-1 multiplies 3 by 7, writes 21 to BW-RAM and interrupts the main CPU. The interrupt handler acknowledges the request and uses the result for the backdrop. Other cases exercise both directions of interrupt delivery, timer latches, ROM projections, protected memory, packed pixels, bit reads, arithmetic, all four valid DMA routes and both conversion modes.
+
+[Snapshot format 4](../src/state.ts) applies only to SA-1 slots. It preserves both CPUs, I-RAM and BW-RAM, clock offsets, pending write strobes, register latches, math, bit position and partial transfers. The other boards retain their slot layouts. Battery records remain format 1. A regression compares the complete save after 2,000 ticks in one advance with the same interval split into three- and seven-tick advances.
+
+### Super Mario RPG gameplay
+
+Run `npm run replay -- "roms/Super Mario RPG.smc" rpg` with the matching local image. The input sequence starts a new file, enters a name, moves through Bowser’s Keep, selects an attack in the first Terrapin battle and returns to the hallway. The 600 replay steps cover indices 5,650–6,249. These are calls to `runField()` from reset. Long startup DMA transfers can cross multiple field boundaries during a single main CPU step.
+
+Node 22.22.1 and offline Chrome 159.0.8154.58 agreed on video, audio, clock and machine state at every step. The last master tick was 2,234,966,972. The final video, audio and state hashes were 1009608036 / 1318656938 / 2743598836. The interval contained 319,474 nonzero stereo pairs. A separate run restored a 1,284,455-byte slot at step 5,650 on the matching copier-prefixed cartridge. All 600 subsequent pictures, stereo samples and master times matched uninterrupted execution. The final snapshots matched byte for byte and the 32 KiB battery payload survived a separate round trip.
+
+In an isolated offline desktop Chrome profile, the standalone page ran 601 fields around the first battle at 1.001× speed with zero audio underruns. The final 600 execution times had a median of 8.4 ms and a 95th percentile of 10.2 ms. After a page reload, slot 6 restored at master tick 2,241,756,928 and resumed.
+
+The previous 600-step results for Super Mario World, Super Mario Kart and Star Fox were unchanged. The local inspector verified reset vectors and entry bytes for 81 distinct payloads in 84 files. The remaining images require Cx4 (two) and ExHiROM (one). Five accepted files retained header warnings. A separate 600-step comparison of the two local Super Mario All-Stars files and Donkey Kong Country against Milestone 7 reproduced each file’s video, audio, time and final snapshot.
 
 ## Verification and performance
 

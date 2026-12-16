@@ -55,7 +55,7 @@ export class Bus {
     }
 
     get ticks() { return this.clock.ticks; }
-    get irqLine() { return this.io.irq; }
+    get irqLine() { return this.io.irq || !!this.cartridge.gsu?.irq || !!this.cartridge.sa1?.irq; }
     get nmiPending() { return this.io.nmiPending; }
     set nmiPending(value: boolean) { this.io.nmiPending = value; }
 
@@ -67,6 +67,8 @@ export class Bus {
         this.ppu.reset();
         this.dma.reset();
         this.cartridge.dsp1?.reset();
+        this.cartridge.gsu?.reset();
+        this.cartridge.sa1?.reset(this.ticks);
     }
 
     private edge(kind: Edge) {
@@ -118,6 +120,10 @@ export class Bus {
                 if (!peek) this.wramAddress = (this.wramAddress + 1) & 0x1ffff;
                 return value;
             }
+            if (this.cartridge.sa1 && ((addr & 0xfe00) === 0x2200 || (addr & 0xf800) === 0x3000)) {
+                return this.cartridge.sa1.hostRead(address,peek) ?? this.residue;
+            }
+            if (addr >= 0x3000 && addr < 0x3500 && this.cartridge.gsu) return this.cartridge.gsu.readIO(addr,peek);
             if (addr >= 0x4300 && addr <= 0x437f) return this.dma.read(addr, this.residue);
             return this.io.read(addr, this.residue, peek);
         }
@@ -129,6 +135,10 @@ export class Bus {
         if (this.isWram(address)) this.wram[bank & 64 ? address & 0x1ffff : addr] = value;
         else if (!(bank & 64) && addr < 0x6000) {
             if (addr >= 0x2100 && addr < 0x2140) return this.ppu.write(addr & 255, value);
+            if (this.cartridge.sa1 && ((addr & 0xfe00) === 0x2200 || (addr & 0xf800) === 0x3000)) {
+                return this.cartridge.sa1.hostWrite(address,value);
+            }
+            if (addr >= 0x3000 && addr < 0x3500 && this.cartridge.gsu) return this.cartridge.gsu.writeIO(addr,value);
             if (addr >= 0x4300 && addr <= 0x437f) return this.dma.write(addr, value);
             if ((addr & 0xffc0) === 0x2140) {
                 this.smp.input[addr & 3] = value;
@@ -159,7 +169,7 @@ export class Bus {
 
     private begin(speed: number) {
         this.dma.arbitrate(speed);
-        this.irqSample = this.io.irq;
+        this.irqSample = this.irqLine;
         this.nmiSample = this.io.nmiPending;
         return this.ticks;
     }
@@ -167,6 +177,7 @@ export class Bus {
     read(address: number, kind: ReadKind = "read"): number {
         address &= 0xffffff;
         const speed = this.duration(address), tick = this.begin(speed);
+        this.cartridge.sa1?.occupy(address,speed);
         this.clock.consume(speed - 4);
         const value = this.residue = this.load(address, false);
         this.clock.consume(4);
@@ -180,6 +191,7 @@ export class Bus {
         value &= 255;
         const speed = this.duration(address), tick = this.begin(speed);
         this.io.math.cycle();
+        this.cartridge.sa1?.occupy(address,speed);
         this.clock.consume(speed);
         this.store(address, this.residue = value);
         this.trace?.record({kind: "write", tick, clocks: this.ticks - tick, address, value});

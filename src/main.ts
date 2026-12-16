@@ -196,7 +196,7 @@ async function choose(file?: File) {
         document.body.dataset.state = "selected";
         title.title = title.textContent = file.name;
         metadata.textContent = header.mapping + " · " + romSize / 1024 + " KiB · " + machine.bus.clock.region +
-            (machine.cartridge.dsp1 ? " · DSP-1" : "");
+            (machine.cartridge.chip ? " · " + machine.cartridge.chip : "");
         metadata.title = header.title + " · " + header.speed + " · SHA-256 " + identity;
         element("load-rom").blur();
         paused = false;

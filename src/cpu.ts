@@ -3,6 +3,10 @@ import type { Bus } from "./bus.js";
 const C = 1, Z = 2, I = 4, D = 8, X = 16, M = 32, V = 64, N = 128;
 const branchFlags = [N, V, C, Z];
 
+// The 5A22 and cartridge SA-1 share the instruction set, with separate buses.
+type CpuBus = Pick<Bus, "ticks" | "read" | "write" | "idle" | "irqLine" | "irqSample" |
+    "nmiPending" | "nmiSample"> & {readonly trace?: Bus["trace"]; jump?(target: number): void};
+
 export class Cpu {
     a = 0;
     x = 0;
@@ -18,7 +22,7 @@ export class Cpu {
     stopped = false;
     private irq = false;
 
-    constructor(private readonly bus: Bus) { this.reset(); }
+    constructor(private readonly bus: CpuBus) { this.reset(); }
 
     reset() {
         this.waiting = this.stopped = this.irq = false;
@@ -258,6 +262,7 @@ export class Cpu {
                 bus.idle();
                 if (this.emulation && ((target ^ this.pc) & 0xff00)) bus.idle();
                 this.pc = target;
+                if (target & 1) bus.jump?.(this.address);
             }
             return;
         }
@@ -269,6 +274,7 @@ export class Cpu {
                 this.status(this.pull());
                 this.pc = this.pullWord();
                 if (!this.emulation) this.pb = this.pull();
+                bus.jump?.(this.address);
                 break;
             case 0x18: bus.idle(); this.p &= ~C; break;
             case 0x38: bus.idle(); this.p |= C; break;
@@ -397,15 +403,19 @@ export class Cpu {
                 const target = (this.pc + offset) & 65535;
                 bus.idle();
                 if (op === 0x62) this.pushWord(target, true);
-                else this.pc = target;
+                else {
+                    this.pc = target;
+                    if (target & 1) bus.jump?.(this.address);
+                }
                 break;
             }
-            case 0x4c: this.pc = this.word(); break;
-            case 0x6c: this.pc = this.read(this.word(), 65535, 65535); break;
+            case 0x4c: this.pc = this.word(); bus.jump?.(this.address); break;
+            case 0x6c: this.pc = this.read(this.word(), 65535, 65535); bus.jump?.(this.address); break;
             case 0x5c: case 0xdc: {
                 const target = op === 0xdc ? this.longPointer(this.word()) : this.long();
                 this.pc = target & 65535;
                 this.pb = target >>> 16;
+                bus.jump?.(this.address);
                 break;
             }
             case 0x7c: case 0xfc: {
@@ -415,6 +425,7 @@ export class Cpu {
                 bus.idle();
                 const bank = this.pb << 16;
                 this.pc = bus.read(bank | (ptr & 65535)) | (bus.read(bank | ((ptr + 1) & 65535)) << 8);
+                bus.jump?.(this.address);
                 break;
             }
             case 0x20: {
@@ -422,6 +433,7 @@ export class Cpu {
                 bus.idle();
                 this.pushWord(this.pc - 1);
                 this.pc = target;
+                bus.jump?.(this.address);
                 break;
             }
             case 0x22: {
@@ -431,6 +443,7 @@ export class Cpu {
                 this.pb = this.fetch();
                 this.pushWord(this.pc - 1, true);
                 this.pc = target;
+                bus.jump?.(this.address);
                 break;
             }
             case 0x60: case 0x6b:
@@ -441,6 +454,7 @@ export class Cpu {
                     this.pb = this.pull(true);
                     this.fixStack();
                 }
+                bus.jump?.(this.address);
                 break;
             case 0x44: case 0x54: {
                 // One byte per step. An interrupt may interpose before the re-fetch.

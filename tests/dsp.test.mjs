@@ -162,6 +162,32 @@ test("rate conversion retains fractional phase, bounds the queue, flushes and co
     assert.ok(!l.some(Boolean) && !r.some(Boolean));
 });
 
+test("scheduled audio matches continuous stereo resampling across buffer boundaries", () => {
+    const pcm = Int16Array.from({length: 2 * 10631}, (_,i) => i * 7919);
+    for (const rate of [22050,44100,48000,96000]) for (const size of [532,640]) {
+        const length = Math.ceil(pcm.length / 2 * rate / 32000);
+        const left = new Float32Array(length), right = new Float32Array(length);
+        const full = new PcmQueue(rate,pcm.length / 2);
+        full.push(pcm);
+        full.render(left,right,1,true);
+        const queue = new PcmQueue(rate);
+        let offset = 0;
+        for (let i=0; i<pcm.length; i+=2*size) {
+            const end = i + 2*size >= pcm.length;
+            assert.ok(queue.push(pcm.subarray(i,i+2*size)));
+            const frames = queue.outputFrames(end);
+            const l = new Float32Array(frames), r = new Float32Array(frames);
+            queue.render(l,r,1,end);
+            assert.deepEqual(l,left.subarray(offset,offset+frames));
+            assert.deepEqual(r,right.subarray(offset,offset+frames));
+            offset += frames;
+        }
+        assert.equal(offset,length);
+        assert.equal(queue.underflows,0);
+        assert.equal(queue.frames,0);
+    }
+});
+
 test("the original browser chime has a bounded duration and independent stereo channels", () => {
     const source = chime();
     let frames = 0, stereo = false;

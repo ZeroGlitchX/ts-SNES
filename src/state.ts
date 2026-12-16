@@ -9,9 +9,9 @@ type Kind = "slot" | "battery";
 
 function envelope(machine: Snes, kind: Kind, length: number, input?: Uint8Array) {
     const cart = machine.cartridge, clock = machine.bus.clock;
-    // Only boards with the new DSP-1 payload use format 2. All battery
-    // records and existing base-console slots retain their format 1 bytes.
-    const version = kind === "slot" && cart.dsp1 ? 2 : 1;
+    // Snapshots include the board's device payload. Battery records
+    // contain only cartridge RAM, independent of processor revision.
+    const version = kind === "battery" ? 1 : cart.sa1 ? 4 : cart.gsu ? 3 : cart.dsp1 ? 2 : 1;
     const size = header + length + digest;
     const bytes = input ?? new Uint8Array(size);
     if (!(bytes instanceof Uint8Array) || bytes.length !== size) throw new Error("Incorrect save size");
@@ -78,7 +78,12 @@ function layout(machine: Snes) {
             else throw new Error("Unknown state field " + name);
         }
     }
-    device(cpu,"a x y s d db pb pc p emulation waiting stopped irq");
+    const cpuFields = "a x y s d db pb pc p emulation waiting stopped irq";
+    device(cpu,cpuFields);
+    if (cartridge.sa1) {
+        device(cartridge.sa1.cpu,cpuFields);
+        cartridge.sa1.state(device);
+    }
     device(bus,"wram wramAddress residue irqSample nmiSample");
     device(clock,"ticks lineStart line field fields overscan interlace soundCycles soundPhase lineEnd refresh hdma init nmi joy irq irqMode htime vtime previousLength");
     device(io,"fast irq nmi nmiPending enable port htime vtime");
@@ -96,6 +101,7 @@ function layout(machine: Snes) {
         device(v,"history cursor position offset address first header hidden stage level delay pointer adsr source pitch output envx ended");
     }
     cartridge.dsp1?.state(device);
+    cartridge.gsu?.state(device);
     const length = fields.length * 8 + arrays.reduce((n,a) => n + a.byteLength, cartridge.ramSize);
     return {fields, arrays, length};
 }
@@ -151,6 +157,8 @@ export function loadState(current: Snes, bytes: Uint8Array): Snes {
         }
     }
     candidate.cartridge.dsp1?.validate();
+    candidate.cartridge.gsu?.validate();
+    candidate.cartridge.sa1?.validate(clock.ticks);
     smp.cpu.resumeInstruction();
     return candidate;
 }

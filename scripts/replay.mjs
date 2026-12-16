@@ -57,6 +57,8 @@ const bytes = file ? await readFile(file) : scene();
 // Optional local cartridge runs use explicit input sequences. The core
 // never selects a board or controller sequence by file name.
 const profile = process.argv[3] ?? "world";
+const presses = (mask, ...times) => times.map(field => [field,6,mask]);
+const fxMenu = presses(bits.start,400,550,720,900,1060);
 const sequences = {
     world: {start:2100, keys:[
         [340,8,bits.b], [440,8,bits.b], [540,8,bits.b], [1660,65,bits.left],
@@ -70,9 +72,33 @@ const sequences = {
     kart: {start:2100, keys:[
         ...[360,540,670,790,1000,1130,1300,1500,1700].map(field => [field,5,bits.start]),
         [460,5,bits.up], [1820,1100,bits.b], [2520,45,bits.right]
+    ]},
+    starfox: {start:1500, keys:[
+        ...fxMenu, [1220,6,bits.start], [1550,50,bits.left], [1660,90,bits.right],
+        [1820,40,bits.up], [1970,33,bits.down]
+    ]},
+    stunt: {start:2500, keys:[
+        ...fxMenu, ...presses(bits.b,1180,1240,1300), ...presses(bits.start,1420,1620,1850,2090),
+        [2220,1300,bits.b], [3020,24,bits.left]
+    ]},
+    // New file, name entry, then turn into the doorway at Bowser's Keep.
+    rpg: {start:5650, keys:[
+        ...[430,560,690,820,950,1080,1210].map(t => [t,7,bits.start]),
+        ...[1000,1090,1180,1270].map(t => [t,7,bits.a]),
+        [1350,8,bits.right], [1410,8,bits.down], [1460,8,bits.a], [1600,7,bits.start],
+        ...Array.from({length:8},(_,i) => [1680+100*i,8,bits.a]),
+        ...Array.from({length:46},(_,i) => [3200+55*i,7,bits.a]),
+        [5240,260,bits.up|bits.right|bits.y], [5500,14,bits.up|bits.y],
+        [5514,156,bits.up|bits.right|bits.y], [5670,4,bits.y], [5700,260,bits.up|bits.right],
+        ...Array.from({length:8},(_,i) => [5850+51*i,7,bits.a])
+    ]},
+    yoshi: {start:4500, keys:[
+        ...fxMenu, ...presses(bits.start,1250,1460),
+        ...Array.from({length:36},(_,i) => [[1920+i*89,6,bits.a],[1960+i*89,6,bits.b]]).flat(),
+        [4610,1700,bits.right]
     ]}
 };
-if (!Object.hasOwn(sequences, profile)) throw new Error("Expected world, pilotwings or kart");
+if (!Object.hasOwn(sequences, profile)) throw new Error("Expected one of " + Object.keys(sequences).join(", "));
 const start = file ? sequences[profile].start : 0;
 const pads = Array.from({length: start+600}, () => [0,0]);
 for (const [field, length, mask] of sequences[profile].keys) {

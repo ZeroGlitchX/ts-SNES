@@ -31,9 +31,8 @@ export function loopImage({voices = 1, echo = false, modulation = 0, noise = 0, 
     return {ram,regs};
 }
 
-// Emit a 65C816 sender. It waits on every token, uploads two blocks (one
-// crosses a page), then asks an SPC700 loop to transform two different bytes.
-export function upload(ipl) {
+// Emit a 65C816 sender that waits for the SPC700 to acknowledge each token.
+function sender() {
     const code = [];
     const write = (port,value) => code.push(0xa9,value,0x8d,0x40+port,0x21);
     const wait = (port,value) => code.push(0xad,0x40+port,0x21,0xc9,value,0xd0,0xf9);
@@ -44,6 +43,32 @@ export function upload(ipl) {
     const block = bytes => bytes.forEach((value,i) => { write(1,value); token(i & 255); });
     wait(0,0xaa);
     wait(1,0xbb);
+    return {code, write, wait, command, block};
+}
+
+// Upload looping BRR data, its directory and an SPC700 player for browser tests.
+export function toneProbe(region = 1) {
+    const {ram,regs} = loopImage();
+    const {code,command,block} = sender();
+    command(0x10,1,0xcc);
+    block(ram.subarray(0x1000,0x1004));
+    command(0x20,1,6);
+    block(ram.subarray(0x2000,0x2012));
+    const player = [];
+    for (const r of [0,1,2,3,4,5,6,7,0x0c,0x1c,0x5d,0x6c,0x4c]) {
+        player.push(0x8f,r,0xf2,0x8f,regs[r],0xf3);
+    }
+    player.push(0x2f,0xfe);
+    command(2,1,20);
+    block(player);
+    command(2,0,player.length+2);
+    code.push(0x80,0xfe);
+    return probe("LoROM",{code,region});
+}
+
+// Upload two blocks across a page boundary and transform two different bytes.
+export function upload(ipl) {
+    const {code,write,wait,command,block} = sender();
     command(2,1,0xcc);
     block([0x5f,0,4]); // JMP $0400
     command(3,1,5);
