@@ -10,7 +10,7 @@ export const program = Uint8Array.of(
     0x80, 0xfe                    // BRA self
 );
 
-export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000 } = {}) {
+export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1 } = {}) {
     const offset = { LoROM: 0x7fc0, HiROM: 0xffc0, ExHiROM: 0x40ffc0 }[mapping];
     const h = new DataView(bytes.buffer, bytes.byteOffset + offset, 64);
     bytes.set(Buffer.from("TS-SNES RESET PROBE".padEnd(21)), offset);
@@ -18,7 +18,7 @@ export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x80
     h.setUint8(22, chipset);
     h.setUint8(23, Math.ceil(Math.log2(bytes.length)) - 10);
     h.setUint8(24, ramCode);
-    h.setUint8(25, 1);
+    h.setUint8(25, region);
     h.setUint16(28, 0xffff, true);
     h.setUint16(30, 0, true);
     h.setUint16(60, vector, true);
@@ -68,4 +68,18 @@ export function interruptProbe() {
         0x40                              // RTI
     ],0x100);
     return image;
+}
+
+// Count boots in battery RAM and display the low five bits as red intensity.
+export function batteryProbe(prefix = false) {
+    return probe("LoROM", {prefix, chipset:2, ramCode:1, code:[
+        0x78,                       // SEI
+        0xa9,0x80,0x8d,0x00,0x21,   // force blank
+        0xaf,0x00,0x00,0x70,0x1a,   // LDA.l $700000, INC
+        0x8f,0x00,0x00,0x70,        // STA.l $700000
+        0x9c,0x21,0x21,             // CGADD
+        0x8d,0x22,0x21,0x9c,0x22,0x21,
+        0xa9,15,0x8d,0x00,0x21,
+        0x80,0xfe
+    ]});
 }

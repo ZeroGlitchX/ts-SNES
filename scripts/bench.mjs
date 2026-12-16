@@ -35,7 +35,7 @@ try {
         const next = await sample();
         assert.ok(next.fields > last.fields);
         const elapsed = next.time - start.time;
-        const emulated = (next.ticks - start.ticks)*44/945000;
+        const emulated = (next.ticks - start.ticks)*1000/start.masterHz;
         console.log(JSON.stringify({elapsed, emulated, differenceMs:emulated-elapsed, ...next}));
         last = next;
     }

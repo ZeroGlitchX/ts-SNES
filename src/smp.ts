@@ -49,6 +49,8 @@ export class Smp {
         this.dsp = new Dsp(this.ram, options.sample);
     }
 
+    copyIpl() { return this.ipl.slice(); }
+
     reset() {
         this.cpu = new Spc700(this);
         this.input.fill(0);

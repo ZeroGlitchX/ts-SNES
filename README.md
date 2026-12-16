@@ -1,8 +1,6 @@
 # ts-SNES · Super Nintendo Entertainment System / Super Famicom
 
-**Milestone 4 · Render and play.** Play local LoROM and HiROM cartridges with stereo sound, two controllers and the Super Famicom handheld layout. The TypeScript machine models an NTSC system and renders modes 0–7. See the [gameplay checks and remaining limits](docs/TECHNICAL.md#milestone-4-results).
-
-**Progress lasts for this session.** Ejecting, loading a different cartridge or closing the page loses in-game saves. Battery storage and save states are planned for Milestone 5.
+**Milestone 5 · Saves and regional timing.** Play local LoROM and HiROM cartridges with stereo sound, two controllers and the Super Famicom handheld layout. The emulator selects NTSC-U, NTSC-J or PAL timing from the cartridge and supports battery saves and nine save states per game. See the [compatibility checks](docs/TECHNICAL.md#milestone-5-results).
 
 ![Super Famicom-inspired handheld with a Mount Fuji sunset and the companion panel](docs/console.png)
 
@@ -15,15 +13,33 @@ npm ci
 npm run build
 ```
 
-Open [index.html](index.html) for development or open `dist/ts-SNES.html` for the portable offline version. The build also writes the same page to `dist/app/index.html`. All artwork, the [Press Start 2P font and license](assets/press-start-2p-LICENSE.txt), scripts and styles are included. Use `npm run build:preview` to refresh just the development bundle after changing TypeScript.
+Open [index.html](index.html) for development or open `dist/ts-SNES.html` for the portable offline version. The same offline page is available at `dist/app/index.html`. Both paths share one file on systems that support hard links. All artwork, the [Press Start 2P font and license](assets/press-start-2p-LICENSE.txt), scripts and styles are included. Use `npm run build:preview` to refresh just the development bundle after changing TypeScript.
 
-Choose **Load ROM**, click the screen or drop a local `.sfc` or `.smc` file to start. The loader removes a confirmed copier prefix in memory and shows the mapping and normalized size. Hover over the mapping for the header title, speed hint and SHA-256. Files stay on your device.
+Choose **Load ROM**, click the screen or drop a local `.sfc` or `.smc` file to start. The loader removes a confirmed copier prefix in memory and shows the mapping, normalized size and selected region. Hover over the mapping for the header title, speed hint and SHA-256. Files stay on your device.
 
 **Pause** freezes the machine. **Resume** continues from that point. Leaving the tab suspends playback until you return and respects a manual pause. **Reset** restarts the cartridge with RAM retained. **Eject** returns to the original standby art. If a replacement fails validation, the previous cartridge stays loaded.
 
 Choose **Test** beside Volume before loading a cartridge to hear the DSP chime. Mute leaves emulation running. AudioWorklet needs a supported browser and a secure context. Try the standalone file, localhost or HTTPS. If sound is unavailable, video continues on the browser clock.
 
-The console shows warnings for checksum discrepancies and likely PAL cartridges. Games requiring PAL timing may stop at a region check. Ambiguous layouts and unsupported boards report an error. There is no support yet for expansion chips such as Super FX, SA-1, Cx4 or cartridge DSPs.
+The console warns about checksum discrepancies. A bad or modified cartridge header can select the wrong region. Ambiguous layouts and unsupported boards report an error. There is no support yet for expansion chips such as Super FX, SA-1, Cx4 or cartridge DSPs.
+
+## Save and resume
+
+Use the game's own save command for cartridges with battery RAM. The console checks for changes once a second and when you pause, reset, hide the tab, replace the game or eject. Reopen the game to use its saved files.
+
+For an exact snapshot, choose a slot under **State** and press **Save** or **Load**. A check mark identifies an occupied slot. Saving again replaces the selected snapshot.
+
+| Action | Shortcut |
+| --- | --- |
+| Save to a persistent slot | Shift + 1–9 |
+| Load a persistent slot | 1–9 |
+| Quick save / quick load | F5 / F8 |
+
+Quick saves stay in memory until you eject, replace the game or reload the page. They also work when browser storage is blocked.
+
+**Resuming an older state** restores its copy of cartridge RAM. If it differs from an existing battery save, the console protects the stored file and suspends battery writes for that session. Use a state slot to keep playing from the older point. Eject and reopen the cartridge to return to the stored file.
+
+Battery saves and numbered slots use IndexedDB in the current browser profile and origin. Renaming a game or adding a recognized copier header preserves its identity. Keep using the same page and profile. Private browsing, clearing site data or restrictions on local files can make saves unavailable.
 
 ## Run the hardware checks
 
@@ -57,11 +73,12 @@ Theme, Pixel/Smooth/CRT, volume, mute and gamepad preferences use browser storag
 
 ## Development
 
+- The [standby master](assets/standby.png) stays at its original resolution. Both pages use a [256 × 224 lossless copy](assets/standby.webp). After changing the master, run `npm run build:art` with Chrome installed, then `npm run build`. Normal builds use the checked-in copy.
 - `npm run typecheck` checks the browser app, then checks the core and gamepad mappings again without DOM types.
-- `npm test` builds both pages and runs the generated cartridge, bus, CPU, raster, sound, worklet and gamepad tests without any local game files.
+- `npm test` builds both pages and runs the generated cartridge, bus, CPU, raster, sound, worklet, regional timing, save restoration and gamepad tests without any local game files.
 - `npm run vectors -- /path/to/65816/v1` optionally checks CPU state and bus cycles against a separate local copy of [SingleStepTests/65816](https://github.com/SingleStepTests/65816). Keep the 512 JSON files outside the project.
 - `npm run vectors:spc -- /path/to/spc700/v1` checks all 256 sound CPU opcodes against an external [SPC700 test corpus](https://github.com/SingleStepTests/spc700).
-- `npm run test:browser` uses an installed Google Chrome to check both pages offline with simulated controls and measured AudioWorklet output. Set `SCREENSHOTS` to an output directory to record layouts.
+- `npm run test:browser` uses an installed Google Chrome to check both pages offline with simulated controls, measured AudioWorklet output and save checks including blocked storage. Set `SCREENSHOTS` to an output directory to record layouts.
 - `npm run replay` compares 600 fields of native video, audio and machine state in Node and offline Chrome using a generated Mode 1 scene. Pass `-- "roms/Super Mario World.smc"` to exercise the local level-entry sequence.
 - `npm run bench -- "roms/example.sfc" 600 desktop` measures ten minutes in offline Chrome. Use `mobile` for a Pixel 7 viewport simulation on the same computer. Read `window.snesStats()` in the browser console for timing and audio queue statistics.
 

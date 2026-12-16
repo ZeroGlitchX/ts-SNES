@@ -218,17 +218,30 @@ test("OAM and CGRAM honor paired writes and VRAM advances even when rendering bl
     assert.equal(bus.ppu.vram[9],0x77);
 });
 
-test("manually initialized mid-field HDMA takes A2A and NLTR, then honors termination", () => {
+test("first mid-field HDMA decrements NLTR and reloads before transferring any payload", () => {
     const {bus} = machine();
-    bus.write(0x7e1234,0x99);
-    channel(bus,0,0,0,0x7e4321,0);
-    bus.write(0x4308,0x34);
-    bus.write(0x4309,0x12);
+    // Mode and screen enables change together below a status strip.
+    for (const [ch, port, table] of [[0,5,[1,1,0]], [1,0x2c,[1,0x17,0x13,0]]]) {
+        const addr = 0x1234 + 16*ch;
+        table.forEach((v,i) => bus.write(0x7e0000+addr+i,v));
+        channel(bus,ch,ch,port,0x7e4321,0);
+        bus.write(0x4308+ch*16,addr);
+        bus.write(0x4309+ch*16,addr>>8);
+        bus.write(0x430a+ch*16,1);
+    }
+    bus.clock.advance(38*1364+1186-bus.ticks);
+    bus.write(0x420c,3);
+    const line = n => { bus.clock.advance(n*1364+1104-bus.ticks); bus.idle(); };
+    line(39);
+    assert.equal(word(bus,0x4308),0x1235);
+    assert.equal(bus.trace.events.filter(e=>e.kind==="hdma").length,0);
+    line(40);
+    assert.deepEqual([5,0x2c,0x2d].map(i=>bus.ppu.registers[i]), [1,0x17,0x13]);
+    assert.equal(word(bus,0x4308),0x1237);
+    assert.equal(bus.peek(0x430a),0);
+    bus.write(0x420c,0);
     bus.write(0x430a,1);
     bus.write(0x420c,1);
-    bus.clock.advance(1104-bus.ticks);
-    bus.idle();
-    assert.equal(bus.ppu.registers[0],0x99);
-    assert.equal(word(bus,0x4308),0x1236);
-    assert.equal(bus.peek(0x430a),0);
+    line(41);
+    assert.equal(word(bus,0x4308),0x1237,"terminated channel stays inactive");
 });

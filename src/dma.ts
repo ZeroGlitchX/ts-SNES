@@ -20,14 +20,19 @@ export class Dma {
     private enabled = 0;
     private active = 0;
     private transfer = 0;
+    private terminated = 0;
     private init = false;
     private line = false;
+    private started = -1;
+    private patternIndex = 0;
 
     constructor(private readonly bus: Bus) {}
 
     reset() {
-        this.pending = this.enabled = this.active = this.transfer = 0;
+        this.pending = this.enabled = this.active = this.transfer = this.terminated = 0;
         this.init = this.line = this.delay = false;
+        this.started = -1;
+        this.patternIndex = 0;
     }
 
     read(addr: number, mdr: number) {
@@ -48,22 +53,19 @@ export class Dma {
     }
 
     enable(mask: number) {
-        // Mid-field starts use the software-populated A2A and NLTR registers.
-        // Enabling a channel alone never rewinds its table to A1T.
-        const added = mask & ~this.enabled & ~this.active;
-        for (let ch = 0; ch < 8; ch++) {
-            const bit = 1 << ch;
-            if ((added & bit) && this.r[(ch << 4) + 10]) {
-                this.active |= bit;
-                this.transfer |= bit;
-            }
-        }
+        // Fullsnes, "Starting HDMA midframe". With no channels enabled
+        // the first HBlank clocks NLTR before reading any payload. A channel
+        // added alongside another starts with the transfer latch set.
+        const added = mask & ~this.active & ~this.terminated;
+        this.active |= added;
+        if (this.enabled) this.transfer |= added;
         this.enabled = mask;
     }
 
     requestInit() {
         this.line = false;
         this.active = this.enabled;
+        this.terminated = 0;
         this.init = !!this.active;
         this.transfer = 0;
     }
@@ -99,22 +101,27 @@ export class Dma {
     }
 
     // Called before a CPU cycle. MDMAEN permits one more cycle to complete.
-    arbitrate(speed: number) {
-        const start = this.bus.ticks;
+    // A bounded grant permits a debugger or replay test to pause at a
+    // completed byte. The ordinary CPU path drains the entire grant.
+    arbitrate(speed: number, budget = Infinity) {
+        const resuming = this.started >= 0;
+        const start = resuming ? this.started : this.bus.ticks;
         const general = this.pending && !this.delay;
         this.delay = false;
         if (!general && !this.init && !this.line) return;
-        this.wait("align", 8 - (start & 7));
-        this.horizontal();
+        if (!resuming) {
+            this.wait("align", 8 - (start & 7));
+            this.horizontal();
+        }
         if (general && this.pending) {
-            this.wait("setup", 8);
+            if (!resuming) this.wait("setup", 8);
             for (let channel = 0; channel < 8; channel++) {
                 const bit = 1 << channel, base = channel << 4;
                 if (!(this.pending & bit)) continue;
-                this.wait("setup", 8, channel);
+                if (this.started < 0 || this.patternIndex < 0) this.wait("setup", 8, channel);
                 const mode = this.r[base], pattern = patterns[mode & 7];
                 const step = mode & 8 ? 0 : mode & 16 ? -1 : 1;
-                let index = 0;
+                let index = Math.max(0,this.patternIndex);
                 while (this.pending & bit) {
                     if (this.line || this.init) this.horizontal();
                     if (!(this.pending & bit)) break;
@@ -124,7 +131,15 @@ export class Dma {
                     const left = (this.word(base + 5) - 1) & 65535;
                     this.setWord(base + 5, left);
                     if (!left) this.pending &= ~bit;
+                    if (--budget === 0 && this.pending) {
+                        this.started = start;
+                        // -1 marks the gap before the next channel setup.
+                        this.patternIndex = left ? index % pattern.length : -1;
+                        return;
+                    }
                 }
+                this.started = -1;
+                this.patternIndex = 0;
             }
             this.horizontal();
         }
@@ -145,8 +160,11 @@ export class Dma {
 
     private reload(base: number, bit: number) {
         const lines = this.r[base + 10] = this.table(base);
-        if (!lines) this.active &= ~bit;
-        else this.transfer |= bit;
+        if (!lines) {
+            this.active &= ~bit;
+            this.terminated |= bit;
+            this.transfer &= ~bit;
+        } else this.transfer |= bit;
         if (this.r[base] & 64) {
             // On termination the last indirect channel reads only one extra byte.
             const lo = lines || (this.active & this.enabled & ~(bit * 2 - 1)) ? this.table(base) : 0;
@@ -182,7 +200,8 @@ export class Dma {
             else {
                 const remaining = --this.r[base + 10];
                 if (remaining & 127) {
-                    if (!(remaining & 128)) this.transfer &= ~bit;
+                    if (remaining & 128) this.transfer |= bit;
+                    else this.transfer &= ~bit;
                     this.wait("setup", 8, ch);
                     continue;
                 }

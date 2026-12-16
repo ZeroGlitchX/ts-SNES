@@ -614,6 +614,9 @@ kbd.held { background: #c81225; border-color: #a81a24; color: white; box-shadow:
     white-space: nowrap;
     text-overflow: ellipsis;
 }
+#save-notice, #storage-warning { margin: 0; font-size: 13px; line-height: 1.35; }
+#save-notice { color: var(--muted); text-align: right; }
+#storage-warning { color: var(--accent); }
 .state { gap: 8px; }
 .state label { margin-right: auto; }
 .state select, .state button {

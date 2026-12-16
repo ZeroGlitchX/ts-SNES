@@ -1,3 +1,5 @@
+import { setupProgress } from "./progress.js";
+import { GameSaves } from "./storage.js";
 import { Playback } from "./playback.js";
 import { AudioOutput, chime } from "./audio.js";
 import { CartridgeError, maxImageBytes } from "./cartridge.js";
@@ -14,9 +16,7 @@ function drawStandby() {
     canvas.width = 256;
     canvas.height = 224;
     canvas.setAttribute("aria-label", standby);
-    const context = canvas.getContext("2d")!;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(art, 0, 0, canvas.width, canvas.height);
+    canvas.getContext("2d")!.drawImage(art, 0, 0);
 }
 if (art.complete && art.naturalWidth) drawStandby();
 else art.addEventListener("load", drawStandby, { once: true });
@@ -106,19 +106,22 @@ const playback = new Playback(canvas, audio);
 Object.defineProperty(window, "snesStats", {value: () => playback.stats(session.machine)});
 let paused = false;
 let hidden = document.hidden;
+const progress = setupProgress(session, syncPlayback);
 
-function syncPlayback() {
+function syncPlayback(loaded = false) {
     const machine = session.machine;
     playback.stop();
+    if (loaded) playback.clearStats();
     pause.disabled = reset.disabled = !machine;
     soundTest.disabled = !!machine;
     element("open-screen").hidden = !!machine;
-    const stopped = paused || hidden;
+    const stopped = paused || hidden || progress.restoring;
     pause.querySelector("span")!.textContent = paused ? "Resume" : "Pause";
     pause.querySelector("path")!.setAttribute("d", paused ? "M7 5l11 7-11 7z" : "M8 5v14M16 5v14");
     element("info-status").textContent = !machine ? "Idle" : stopped ? "Paused" : "Playing";
     if (!machine) return;
     canvas.setAttribute("aria-label", (stopped ? "Paused " : "Playing ") + title.textContent);
+    if (!hidden && (paused || loaded)) playback.show(machine.bus.ppu.video.frame);
     if (stopped) return;
     machine.setPad(1, padMasks[0]);
     machine.setPad(2, padMasks[1]);
@@ -126,11 +129,14 @@ function syncPlayback() {
 }
 
 pause.onclick = () => {
+    if (!paused) void progress.flush();
     paused = !paused;
     syncPlayback();
     if (!paused) pause.blur();
 };
 reset.onclick = () => {
+    progress.cancel();
+    void progress.flush();
     session.machine?.reset();
     paused = false;
     syncPlayback();
@@ -138,6 +144,7 @@ reset.onclick = () => {
 };
 function visibility(value: boolean) {
     if (hidden === value) return;
+    if (value) void progress.flush();
     hidden = value;
     syncPlayback();
 }
@@ -146,9 +153,11 @@ window.addEventListener("pagehide", () => visibility(true));
 window.addEventListener("pageshow", () => visibility(document.hidden));
 
 async function choose(file?: File) {
+    const previous = session.machine;
     error.hidden = true;
     if (!file) {
         session.eject();
+        progress.attach(previous);
         playback.clearStats();
         paused = false;
         syncPlayback();
@@ -161,7 +170,10 @@ async function choose(file?: File) {
         return;
     }
 
+    progress.cancel();
+    const pending = progress.flush();
     eject.hidden = false;
+    let prepared: GameSaves | undefined;
     try {
         const machine = await session.select(async () => {
             if (!/\.(sfc|smc)$/i.test(file.name) || !file.size) {
@@ -169,23 +181,27 @@ async function choose(file?: File) {
             }
             if (file.size > maxImageBytes) throw new CartridgeError("Cartridge exceeds 8 MiB and the optional copier header.");
             return new Uint8Array(await file.arrayBuffer());
-        }, {sample: playback.sample});
-        if (!machine) return;
+        }, {sample: playback.sample}, async candidate => {
+            await pending;
+            prepared = new GameSaves(candidate.cartridge.identity);
+            await prepared.open(candidate);
+        });
+        if (!machine) {
+            prepared?.close();
+            return;
+        }
+        progress.attach(previous, prepared);
         playback.clearStats();
         const { header, romSize, identity } = machine.cartridge;
         document.body.dataset.state = "selected";
         title.title = title.textContent = file.name;
-        metadata.textContent = header.mapping + " · " + romSize / 1024 + " KiB";
+        metadata.textContent = header.mapping + " · " + romSize / 1024 + " KiB · " + machine.bus.clock.region;
         metadata.title = header.title + " · " + header.speed + " · SHA-256 " + identity;
         element("load-rom").blur();
         paused = false;
         syncPlayback();
-        const warnings = [...header.warnings];
-        if ((header.region >= 2 && header.region <= 12) || header.region === 17) {
-            warnings.push("This cartridge may require PAL timing. The current console runs in NTSC mode.");
-        }
-        advisory.textContent = warnings.join(" · ");
-        advisory.hidden = !warnings.length;
+        advisory.textContent = header.warnings.join(" · ");
+        advisory.hidden = !header.warnings.length;
     } catch (reason) {
         eject.hidden = !session.machine;
         error.textContent = reason instanceof CartridgeError ? reason.message : "Unable to read this cartridge.";

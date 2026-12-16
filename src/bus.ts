@@ -1,6 +1,6 @@
 import { Smp, type SoundOptions } from "./smp.js";
 import type { Cartridge } from "./cartridge.js";
-import { Timing, type Edge } from "./timing.js";
+import { Timing, regionFor, type Region, type Edge } from "./timing.js";
 import { CpuIo } from "./cpuIo.js";
 import { Dma } from "./dma.js";
 import { Ppu } from "./ppu.js";
@@ -37,16 +37,20 @@ export class Bus {
     private readonly wram = new Uint8Array(128 * 1024);
     private wramAddress = 0;
     readonly smp: Smp;
-    readonly clock = new Timing(edge => this.edge(edge), cycles => this.smp.run(cycles));
-    readonly io = new CpuIo(this.clock);
-    readonly ppu = new Ppu(this.clock);
+    readonly clock: Timing;
+    readonly io: CpuIo;
+    readonly ppu: Ppu;
     readonly dma = new Dma(this);
     residue = 0;
     irqSample = false;
     nmiSample = false;
 
-    constructor(readonly cartridge: Cartridge, readonly trace?: Trace, options?: SoundOptions) {
+    constructor(readonly cartridge: Cartridge, readonly trace?: Trace, options?: SoundOptions & {region?: Region}) {
         this.smp = new Smp(options);
+        this.clock = new Timing(edge => this.edge(edge), cycles => this.smp.run(cycles),
+            options?.region ?? regionFor(cartridge.header.region));
+        this.io = new CpuIo(this.clock);
+        this.ppu = new Ppu(this.clock);
     }
 
     get ticks() { return this.clock.ticks; }

@@ -184,6 +184,12 @@ export class Cartridge {
     }
 
     get ramSize() { return this.ram.length; }
+    copyImage() { return this.rom.slice(); }
+    copyRam() { return this.ram.slice(); }
+    restoreRam(bytes: Uint8Array) {
+        if (bytes.length !== this.ram.length) throw new Error("Incorrect cartridge RAM size");
+        this.ram.set(bytes);
+    }
 
     private ramOffset(bank: number, addr: number): number {
         if (!this.ram.length) return -1;

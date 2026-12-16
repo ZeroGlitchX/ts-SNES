@@ -1,6 +1,13 @@
 export type Edge = "init" | "hdma" | "raster" | "vblank" | "nmi-line" | "irq-line" | "joy" | "field";
 
-// NTSC, separate chips, CPU revision 2. Master time never stops for bus stalls.
+export type Region = "NTSC-J" | "NTSC-U" | "PAL";
+
+export function regionFor(country: number): Region {
+    if (country === 0) return "NTSC-J";
+    return (country >= 2 && country <= 12) || country === 17 ? "PAL" : "NTSC-U";
+}
+
+// Separate chips, CPU revision 2. Master time never stops for bus stalls.
 // All deadlines are absolute. Events at a tick precede the bus sample at that tick.
 export class Timing {
     ticks = 0;
@@ -24,7 +31,11 @@ export class Timing {
     private vtime = 511;
     private previousLength = 1364;
 
-    constructor(private readonly edge: (event: Edge) => void, private readonly sound?: (cycles: number) => void) {}
+    constructor(private readonly edge: (event: Edge) => void, private readonly sound?: (cycles: number) => void,
+        readonly region: Region = "NTSC-U") {}
+
+    get pal() { return this.region === "PAL"; }
+    get masterHz() { return this.pal ? 21281370 : 945000000 / 44; }
 
     get h() { return this.ticks - this.lineStart; }
     get dot() {
@@ -33,7 +44,7 @@ export class Timing {
         // Dots 323 and 327 take six ticks each.
         return (h - (h >= 1296 ? 2 : 0) - (h >= 1314 ? 2 : 0)) >>> 2;
     }
-    private get lines() { return this.interlace && !this.field ? 263 : 262; }
+    private get lines() { return (this.pal ? 312 : 262) + (this.interlace && !this.field ? 1 : 0); }
     get blankLine() { return this.overscan ? 240 : 225; }
     get vblank() { return this.line >= this.blankLine; }
     get hblank() { return this.h < 4 || this.h >= 1096; }
@@ -72,8 +83,9 @@ export class Timing {
             this.init = this.ticks + 18;
             this.edge("field");
         }
-        const short = this.field && this.line === 240 && !this.interlace;
-        this.lineEnd += short ? 1360 : 1364;
+        const short = !this.pal && this.field && this.line === 240 && !this.interlace;
+        const long = this.pal && this.field && this.line === 311 && this.interlace;
+        this.lineEnd += short ? 1360 : long ? 1368 : 1364;
         this.refresh = this.ticks + 538 - (this.ticks & 7);
         if (!this.vblank) this.hdma = this.ticks + 1104;
         if (this.line === this.blankLine) {
@@ -91,12 +103,14 @@ export class Timing {
             throw new RangeError("Invalid clock interval");
         }
         const end = this.ticks + clocks;
+        // Exact ratio of the independent 1.024 MHz sound clock to master time.
+        const multiplier = this.pal ? 102400 : 5632, divisor = this.pal ? 2128137 : 118125;
         while (this.ticks < end) {
             const next = Math.min(end, this.lineEnd, this.init, this.hdma, this.nmi, this.irq, this.joy);
-            const phase = this.soundPhase + (next - this.ticks) * 5632;
-            const cycles = Math.floor(phase / 118125);
+            const phase = this.soundPhase + (next - this.ticks) * multiplier;
+            const cycles = Math.floor(phase / divisor);
             this.soundCycles += cycles;
-            this.soundPhase = phase - cycles * 118125;
+            this.soundPhase = phase - cycles * divisor;
             this.ticks = next;
             if (cycles) this.sound?.(cycles);
             if (next === this.lineEnd) this.newLine();

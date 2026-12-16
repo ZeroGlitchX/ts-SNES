@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 4 implemented, December 16, 2026.** The [console](../index.html) now runs local cartridges with native video and stereo sound. [Gameplay, replay and timing results](TECHNICAL.md#milestone-4-results) cover the four targets. A ten-minute run on a physical phone remains open.
+**Status · Milestone 5 implemented, December 16, 2026.** The [console](../index.html) now selects region timing and stores battery saves and snapshots. See [save, compatibility and offline checks](TECHNICAL.md#milestone-5-results). The Milestone 4 sustained test on a physical phone remains open.
 
 ## First playable target
 
@@ -66,12 +66,14 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 ### 5. Protect progress and prepare an offline build
 
-- [ ] Persist battery RAM separately from snapshots. Provide nine per-game IndexedDB slots, Shift+1–9 to save, 1–9 to load and session-only F5/F8 quick save/load. Test blocked storage and stale asynchronous operations.
-- [ ] Validate version, profile, game identity, size and checksum before loading. Preserve newer battery data when loading a historical snapshot. Test a renamed image and its raw/copier equivalents.
-- [ ] Verify both NTSC regions and PAL timing with appropriate inputs. Keep revision-specific differences and unsupported cartridges visible. Document the tested combinations.
-- [ ] Package `dist/app/index.html` as the single-file `ts-SNES.html` with CSS, original artwork, fonts, notices, code and audio worklet. Document actual build commands, controls and remaining limits.
+- [x] Persist battery RAM separately from snapshots. Provide nine per-game IndexedDB slots, Shift+1–9 to save, 1–9 to load and session-only F5/F8 quick save/load. Test blocked storage and stale asynchronous operations.
+- [x] Validate version, profile, game identity, size and checksum before loading. Preserve newer battery data when loading a historical snapshot. Test a renamed image and its raw/copier equivalents.
+- [x] Verify both NTSC regions and PAL timing with appropriate inputs. Keep revision-specific differences and unsupported cartridges visible. Document the tested combinations.
+- [x] Package `dist/app/index.html` as the single-file `ts-SNES.html` with CSS, original artwork, fonts, notices, code and audio worklet. Document actual build commands, controls and remaining limits.
 
 **Exit check** — Restore during a transfer and an echo tail, then compare the next 120 fields exactly. Reject truncated, wrong-game and wrong-profile saves without changing the session. Confirm in-game progress through power-off and reload. Build in a clean checkout with no private media and play the generated test offline.
+
+**Verified** — Both 120-field restores matched. A local A Link to the Past file survived eject and a full page reload. Generated tests checked invalid saves, copier headers, blocked storage and stale operations. Both pages passed offline Chrome checks from a fresh source-only build. See [Milestone 5 results](TECHNICAL.md#milestone-5-results) for the regional tests and the Super Ghouls ’n Ghosts graphics fix.
 
 ## Expansion hardware
 

@@ -19,6 +19,22 @@ test("all SPC700 opcodes complete an instruction or enter a halted state within 
     }
 });
 
+test("all SPC700 opcode continuations rebuild without repeating bus reads or writes", () => {
+    for (let opcode = 0; opcode < 256; opcode++) {
+        let accesses = 0;
+        const cpu = new Spc700({
+            read(addr) { accesses++; return addr === 0xffc0 ? opcode : (addr + accesses) & 255; },
+            write() { accesses++; }
+        });
+        do {
+            cpu.cycle();
+            const count = accesses;
+            cpu.resumeInstruction();
+            assert.equal(accesses,count);
+        } while (!cpu.boundary);
+    }
+});
+
 test("SPC700 word operations wrap within the selected direct page and update bit 11 carry", () => {
     const ram = new Uint8Array(65536);
     ram.set([0x40,0x8d,0x0f,0xe8,0xff,0x7a,0xff,0xda,0xff,0xff],0xffc0);

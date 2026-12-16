@@ -1,3 +1,4 @@
+import type { Region } from "./timing.js";
 import type { SoundOptions } from "./smp.js";
 import { Bus, type Trace } from "./bus.js";
 import { Cartridge, type Mapping } from "./cartridge.js";
@@ -5,6 +6,7 @@ import { Cpu } from "./cpu.js";
 
 export interface MachineOptions extends SoundOptions {
     mapping?: Mapping;
+    region?: Region;
     trace?: Trace;
 }
 
@@ -46,18 +48,28 @@ export class Session {
     private active?: Snes;
     get machine() { return this.active; }
 
-    async select(read: () => Promise<Uint8Array>, options: MachineOptions = {}): Promise<Snes | undefined> {
+    async select(read: () => Promise<Uint8Array>, options: MachineOptions = {},
+        prepare?: (machine: Snes) => Promise<void>): Promise<Snes | undefined> {
         const ticket = ++this.revision;
         try {
             const image = await read();
             if (ticket !== this.revision) return;
             const candidate = new Snes(image, options);
+            if (prepare) await prepare(candidate);
+            if (ticket !== this.revision) return;
             this.active = candidate;
             return candidate;
         } catch (error) {
             if (ticket === this.revision) throw error;
             return;
         }
+    }
+
+    restore(current: Snes, replacement: Snes) {
+        if (this.active !== current) return false;
+        this.revision++;
+        this.active = replacement;
+        return true;
     }
 
     eject() {

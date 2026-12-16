@@ -158,7 +158,7 @@ export class Ppu {
                 break;
             case 0x3e: value = this.video.overflow | (this.ppu1 & 16) | 1; break;
             case 0x3f:
-                value = (this.clock.field << 7) | ((!latchEnabled || this.latched) ? 64 : 0) | (this.ppu2 & 32) | 3;
+                value = (this.clock.field << 7) | ((!latchEnabled || this.latched) ? 64 : 0) | (this.ppu2 & 32) | (this.clock.pal ? 16 : 0) | 3;
                 if (!peek) {
                     this.highH = this.highV = false;
                     if (latchEnabled) this.latched = false;

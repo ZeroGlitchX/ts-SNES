@@ -5,11 +5,11 @@ import { workletSource } from "../dist/audio.js";
 
 // Exercise the same serialized processor as the standalone app. A device
 // callback can consume multiple render quanta before any message is answered.
-for (const sampleRate of [44100,48000]) {
-    test("Worklet tolerates batched 1024-sample host callbacks at " + sampleRate + " Hz", () => {
+for (const [sampleRate,block] of [[44100,532],[48000,532],[44100,640],[48000,640]]) {
+    test("Worklet tolerates batched 1024-sample host callbacks at " + sampleRate + " Hz, block " + block, () => {
         let Player;
         const requests = [];
-        runInNewContext(workletSource(), {
+        runInNewContext(workletSource(block), {
             sampleRate,
             AudioWorkletProcessor: class {
                 port = {postMessage(data) { requests.push(data); }};

@@ -20,7 +20,7 @@
                 </div>
                 <div class="bezel">
                     <div class="screen" data-display="pixel">
-                        <img src="assets/standby.png" id="art" alt="" hidden>
+                        <img src="assets/standby.webp" id="art" alt="" hidden>
                         <canvas width="256" height="224" role="img" aria-label="A cherry tree and red torii gate beside a lake at sunset beneath Mount Fuji"></canvas>
                         <button id="open-screen" aria-label="Choose a Super Famicom cartridge file">
                             <span id="prompt">Insert cartridge</span>
@@ -126,10 +126,12 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l5 5v13H3V3zM8 3v6h8V3M7 21v-8h10v8"/></svg>
                         State
                     </label>
-                    <select id="save-slot" aria-label="Save slot" disabled><option>Slot 1</option></select>
-                    <button id="save-state" title="Save states are in development" disabled>Save</button>
-                    <button id="load-state" title="Save states are in development" disabled>Load</button>
+                    <select id="save-slot" aria-label="Save slot" disabled></select>
+                    <button id="save-state" title="Save to the selected slot (Shift + 1–9)" disabled>Save</button>
+                    <button id="load-state" title="Load the selected slot (1–9)" disabled>Load</button>
                 </div>
+                <p id="save-notice" role="status" hidden></p>
+                <p id="storage-warning" role="alert" hidden></p>
                 <div class="row">
                     <h2>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8q4 0 5 5l1 6q-1 5-6-1H8q-5 6-6 1l1-6q1-5 5-5zM6 11h4M8 9v4M15 12h.3M18 10h.3"/></svg>
@@ -160,7 +162,8 @@
     <dialog id="help" aria-labelledby="help-title">
         <div class="eyebrow"><i aria-hidden="true"></i>ts-SNES</div>
         <h2 id="help-title">Controls</h2>
-        <p>Load a local .sfc or .smc file to play. Switching tabs pauses playback. Before loading a game, choose <strong>Test</strong> beside Volume to check the sound. Saves are temporary and disappear when you eject, replace or close a game.</p>
+        <p>Load a local .sfc or .smc file to play. Switching tabs pauses playback. Before loading a game, choose <strong>Test</strong> beside Volume to check the sound. Battery saves and nine state slots stay in this browser when storage is available.</p>
+        <p>Press <strong>Shift + 1–9</strong> to save and <strong>1–9</strong> to load. <strong>F5</strong> and <strong>F8</strong> save and load a temporary state until you eject, replace the cartridge or reload. Loading older progress keeps the existing battery save safe.</p>
         <p>Use the arrow keys or slide your thumb around the D-pad. Hold several buttons at once to try a combination.</p>
         <dl id="key-guide"></dl>
         <p>Connect up to two gamepads and press a button on each. Choose <strong>Set up</strong> to assign players or change the layout. The console shows Player 1 input.</p>

@@ -194,3 +194,41 @@ test("SLHV captures dot and line at read sample, and STAT78 resets alternating r
     assert.equal(bus.peek(0x213f)&64,0);
     assert.equal(bus.read(0x213c),44);
 });
+
+test("country profile selects the NTSC or PAL beam, STAT78 and independent sound clock", () => {
+    for (const [country,region,ticks] of [[0,"NTSC-J",714732],[1,"NTSC-U",714732],
+        [2,"PAL",851136],[17,"PAL",851136]]) {
+        const m = new Snes(probe("LoROM",{region:country}));
+        const {clock} = m.bus;
+        assert.equal(clock.region,region);
+        assert.equal(m.bus.peek(0x213f)&16,region === "PAL" ? 16 : 0);
+        m.setPad(1,0x8450);
+        m.setPad(2,0x2180);
+        m.bus.write(0x4200,1);
+        clock.advance(ticks - clock.ticks);
+        assert.deepEqual([clock.fields,clock.line,clock.h],[2,0,0]);
+        assert.equal(clock.soundCycles,Math.floor(ticks*1024000/clock.masterHz));
+        assert.equal(m.bus.smp.cycles,clock.soundCycles);
+        assert.equal(word(m.bus,0x4218),0x8450);
+        assert.equal(word(m.bus,0x421a),0x2180);
+    }
+});
+
+test("PAL interlace adds the extra line to the even field and stretches odd line 311", () => {
+    const c = new Timing(()=>{},undefined,"PAL");
+    c.interlace = true;
+    c.advance(313*1364);
+    assert.deepEqual([c.fields,c.line,c.h],[1,0,0]);
+    c.advance(311*1364+1367);
+    assert.deepEqual([c.line,c.dot],[311,340]);
+    c.advance(1);
+    assert.deepEqual([c.fields,c.line,c.h],[2,0,0]);
+    assert.equal(c.ticks,625*1364+4);
+});
+
+test("PAL timing runs a full second of audio without rounding drift under irregular advances", () => {
+    const c = new Timing(()=>{},undefined,"PAL");
+    while (c.ticks < 21281370) c.advance(Math.min(21281370-c.ticks,12347));
+    assert.deepEqual([c.soundCycles,c.soundPhase,c.samples],[1024000,0,32000]);
+    assert.equal(c.fields,50);
+});

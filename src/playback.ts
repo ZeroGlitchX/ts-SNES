@@ -37,6 +37,7 @@ export class Playback {
     stats(machine?: Snes) {
         const clock = machine?.bus.clock;
         return {
+            region: clock?.region, masterHz: clock?.masterHz,
             fields: clock?.fields ?? 0, ticks: clock?.ticks ?? 0, samples: clock?.samples ?? 0,
             audio: this.audio.running, queued: this.audio.queued, pending: this.pending / 2,
             underruns: this.audio.underflows, execution: this.execution.report(),
@@ -54,7 +55,7 @@ export class Playback {
         this.machine = machine;
         this.presented = this.produced = 0;
         this.deadline = this.lastDraw = 0;
-        void this.audio.play(this.pull);
+        void this.audio.play(this.pull, machine.bus.clock.pal ? 640 : 532);
         this.raf = requestAnimationFrame(this.display);
     }
 
@@ -92,13 +93,14 @@ export class Playback {
         // With no worklet (including a locked AudioContext), keep video live.
         // Drop host time after long stalls instead of running an unbounded loop.
         if (!this.audio.running) {
-            const fieldMs = 357366 * 44 / 945000;
+            const clock = machine.bus.clock;
+            const fieldMs = (clock.pal ? 425568 : 357366) * 1000 / clock.masterHz;
             if (now - this.deadline > 2 * fieldMs) this.deadline = now;
             while (now >= this.deadline) {
                 const before = machine.bus.ticks;
                 this.run();
                 this.pending = 0;
-                this.deadline += (machine.bus.ticks - before) * 44 / 945000;
+                this.deadline += (machine.bus.ticks - before) * 1000 / clock.masterHz;
             }
         }
         // One host callback may request two fields at once. Present one
@@ -107,17 +109,27 @@ export class Playback {
             this.presented = Math.max(this.presented, this.produced - 2);
             const {image, cost} = this.images[this.presented++ % 3];
             const time = performance.now();
-            if (image.width !== this.canvas.width || image.height !== this.canvas.height) {
-                this.canvas.width = image.width;
-                this.canvas.height = image.height;
-            }
-            this.context.putImageData(image, 0, 0);
+            this.paint(image);
             this.presentation.record(performance.now() - time + cost);
             if (this.lastDraw) this.interval.record(now - this.lastDraw);
             this.lastDraw = now;
         }
         this.raf = requestAnimationFrame(this.display);
     };
+
+    show(frame: Frame) {
+        this.convert(frame, performance.now());
+        this.paint(this.images[(this.produced - 1) % 3].image);
+        this.presented = this.produced;
+    }
+
+    private paint(image: ImageData) {
+        if (image.width !== this.canvas.width || image.height !== this.canvas.height) {
+            this.canvas.width = image.width;
+            this.canvas.height = image.height;
+        }
+        this.context.putImageData(image, 0, 0);
+    }
 
     private convert(frame: Frame, start: number) {
         const { width, height, pixels, widths } = frame;

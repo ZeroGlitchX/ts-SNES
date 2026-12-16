@@ -57,7 +57,7 @@ export class PcmQueue {
 
 // Host backends may render several quanta per callback. Reserve space for
 // requests in flight so batching cannot stall the producer or overfill the ring.
-export function workletSource() {
+export function workletSource(blockSize: 532 | 640 = 532) {
     return `
     const Queue = ${PcmQueue.toString()};
     class Player extends AudioWorkletProcessor {
@@ -87,8 +87,8 @@ export function workletSource() {
                 this.port.postMessage({done:true, underflows:this.pcm.underflows});
                 return false;
             }
-            // Roughly one NTSC field of native PCM per message.
-            const need = 532;
+            // Roughly one field of native PCM per message.
+            const need = ${blockSize};
             if (!this.end && this.pcm.frames + this.reserved <= this.pcm.capacity - need) {
                 this.reserved += need;
                 this.port.postMessage({need, queued:this.pcm.frames, underflows:this.pcm.underflows});
@@ -138,7 +138,7 @@ export class AudioOutput {
         this.finished(error);
     }
 
-    async play(source: Source) {
+    async play(source: Source, blockSize: 532 | 640 = 532) {
         this.stop();
         this.underflows = 0;
         const failure = "Sound requires AudioWorklet. Try a local file, localhost or HTTPS.";
@@ -146,7 +146,7 @@ export class AudioOutput {
         try {
             ctx = this.context = new AudioContext();
             // A data URL also works from file:// where a blob can have an opaque origin.
-            const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(workletSource());
+            const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(workletSource(blockSize));
             await Promise.all([ctx.resume(), ctx.audioWorklet.addModule(url)]);
             if (ctx !== this.context) return;
             const node = this.node = new AudioWorkletNode(ctx, "ts-snes", {

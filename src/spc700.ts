@@ -26,6 +26,33 @@ export class Spc700 {
     private sequence?: Sequence;
     private request = idle;
     private haltRead = true;
+    // The generator lives across sound clocks. Record its starting registers,
+    // opcode and completed replies so loading can rebuild it without bus I/O.
+    private readonly start = new Uint16Array(6);
+    private readonly replies = new Uint8Array(16);
+    private progress = 0;
+
+    resumeInstruction() {
+        this.sequence = undefined;
+        if (!this.progress) return;
+        if (this.progress > this.replies.length || this.progress < 0 || this.halted) {
+            throw new Error("Invalid SPC700 progress");
+        }
+        const expected = [this.pc, this.a, this.x, this.y, this.sp, this.psw];
+        [this.pc, this.a, this.x, this.y, this.sp, this.psw] = this.start;
+        this.next();
+        this.sequence = this.execute(this.replies[0]);
+        let request = idle;
+        for (let i = 0; i < this.progress; i++) {
+            const result = this.sequence.next(i ? this.replies[i] : 0);
+            if (result.done) throw new Error("Invalid SPC700 instruction");
+            request = result.value;
+        }
+        if (request !== this.request ||
+            [this.pc,this.a,this.x,this.y,this.sp,this.psw].some((v,i) => v !== expected[i])) {
+            throw new Error("Inconsistent SPC700 state");
+        }
+    }
 
     constructor(private readonly bus: SpcBus) {}
 
@@ -39,13 +66,26 @@ export class Spc700 {
             return;
         }
         let value = 0;
-        if (!this.sequence) this.sequence = this.execute(this.bus.read(this.next()));
-        else if (this.request !== idle) {
+        if (!this.sequence) {
+            this.start[0] = this.pc;
+            this.start[1] = this.a;
+            this.start[2] = this.x;
+            this.start[3] = this.y;
+            this.start[4] = this.sp;
+            this.start[5] = this.psw;
+            this.replies[0] = this.bus.read(this.next());
+            this.sequence = this.execute(this.replies[0]);
+        } else if (this.request !== idle) {
             if (this.request & 0x10000) this.bus.write(this.request & 65535, this.request >>> 17);
             else value = this.bus.read(this.request);
         }
+        if (this.progress) this.replies[this.progress] = value;
+        this.progress++;
         const result = this.sequence.next(value);
-        if (result.done) this.sequence = undefined;
+        if (result.done) {
+            this.sequence = undefined;
+            this.progress = 0;
+        }
         else this.request = result.value;
     }
 

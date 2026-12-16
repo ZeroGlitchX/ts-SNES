@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit --strict --target ES2022 --module NodeNext --lib ES2022 src/gamepads.ts src/snes.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit --strict --target ES2022 --module NodeNext --lib ES2022 src/gamepads.ts src/snes.ts src/state.ts",
+    "build:art": "node scripts/build-art.mjs",
     "build:preview": "tsc && esbuild dist/main.js --bundle --target=es2022 --format=iife --outfile=dist/app.js",
     "build": "npm run build:preview && node scripts/build-app.mjs",
     "trace": "tsc && node scripts/trace.mjs",

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { pathToFileURL } from "node:url";
 import { scene } from "./scene.mjs";
-import { probe } from "./probe.mjs";
-import { mkdir } from "node:fs/promises";
+import { probe, batteryProbe } from "./probe.mjs";
+import { mkdir, readFile } from "node:fs/promises";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const failures = [];
@@ -47,9 +47,22 @@ async function check(path, standalone) {
         assert.deepEqual(pressed.sort(), expected.sort());
     };
     // Chrome restricts pixel readback for local file images. Compare the rendered views.
+    assert.deepEqual(await by("#art").evaluate(img => [img.naturalWidth, img.naturalHeight]), [256, 224]);
     const image = await by("canvas").screenshot();
     if (standalone) {
-        assert.equal(await page.evaluate(() => document.querySelector("canvas").getContext("2d").getImageData(124,110,1,1).data[3]), 255);
+        const master = await readFile("assets/standby.png", "base64");
+        const matches = await page.evaluate(async png => {
+            const original = new Image();
+            original.src = "data:image/png;base64," + png;
+            await original.decode();
+            const canvas = document.querySelector("canvas");
+            const expected = canvas.cloneNode().getContext("2d");
+            expected.imageSmoothingQuality = "high";
+            expected.drawImage(original, 0, 0, 256, 224);
+            const pixels = canvas.getContext("2d").getImageData(0, 0, 256, 224).data;
+            return expected.getImageData(0, 0, 256, 224).data.every((byte, i) => byte === pixels[i]);
+        }, master);
+        assert.ok(matches, "Native standby artwork must preserve the original rendered pixels");
         referenceScreen = image;
     } else assert.ok(image.equals(referenceScreen), "Preview artwork must match the standalone build");
     assert.equal(await by(".transport button:disabled, .state > :disabled").count(), 5);
@@ -140,10 +153,10 @@ async function check(path, standalone) {
     await click("#load-rom");
     await (await picker).setFiles({name:"Demo.SmC", mimeType:"application/octet-stream", buffer:scene()});
     await has("#info-title:text-is('Demo.SmC')");
-    assert.equal(await by("#metadata").innerText(),"LoROM · 64 KiB");
+    assert.equal(await by("#metadata").innerText(),"LoROM · 64 KiB · NTSC-U");
     await has("#info-status:text-is('Playing')");
     await has("#open-screen", false);
-    assert.equal(await by(".transport button:disabled, .state > :disabled").count(), 3);
+    assert.equal(await by(".transport button:disabled, .state > :disabled").count(), 1);
     const stats = () => page.evaluate(() => window.snesStats());
     await page.waitForFunction(() => window.snesStats().fields > 6 && window.snesStats().audio);
     if (standalone) {
@@ -192,13 +205,15 @@ async function check(path, standalone) {
         window.dispatchEvent(new DragEvent("drop", {dataTransfer}));
     }, Array.from(probe("HiROM")));
     await has("#info-title:text-is('Test.SFC')");
-    assert.equal(await by("#metadata").innerText(),"HiROM · 64 KiB");
+    assert.equal(await by("#metadata").innerText(),"HiROM · 64 KiB · NTSC-U");
     await has("#error",false);
-    const european = probe();
-    european[0x7fc0+25] = 2;
+    const european = probe("LoROM", {region:2});
     await select("Regional.sfc", european);
-    await has("#advisory");
-    assert.match(await by("#advisory").innerText(), /PAL timing.*NTSC/);
+    await has("#info-title:text-is('Regional.sfc')");
+    assert.match(await by("#metadata").innerText(), /PAL/);
+    assert.equal((await stats()).masterHz,21281370);
+    await click("#eject");
+    await checkSaves(page, select, click, has, stats, standalone);
     // Hold one file open until after Eject. Its late result must be ignored.
     await page.evaluate(() => {
         const read = File.prototype.arrayBuffer;
@@ -220,14 +235,23 @@ async function check(path, standalone) {
     assert.equal((await stats()).audio, false);
     assert.equal((await stats()).fields, 0);
     await checkGamepads(page, click, has);
+    await page.evaluate(() => Object.defineProperty(window, "indexedDB", {get() {
+        throw new DOMException("Storage denied", "SecurityError");
+    }}));
     // The silent scheduler must continue even when AudioContext is absent.
     await page.evaluate(() => { window.AudioContext = undefined; });
     await select("Silent.sfc", scene());
+    await has("#storage-warning");
+    assert.equal(await by("#save-state").isDisabled(), true);
     await page.waitForFunction(() => window.snesStats().fields >= 5);
     assert.equal((await stats()).audio, false);
+    await page.keyboard.press("F5");
+    await has("#save-notice:text-is('Quick state saved.')");
+    await page.keyboard.press("F8");
+    await has("#save-notice:text-is('Quick state loaded.')");
     await click("#eject");
     await page.close();
-    console.log(path + " passed layout, controls, simulated pads, sound, rendering, transport, tab suspension and file checks.");
+    console.log(path + " passed layout, controls, simulated pads, sound, rendering, transport, slots, battery protection, tab suspension and file checks.");
 }
 
 async function checkGamepads(page, click, has) {
@@ -322,4 +346,114 @@ try {
     assert.deepEqual(failures,[]);
 } finally {
     await browser.close();
+}
+
+async function checkSaves(page, select, click, has, stats, standalone) {
+    const key = code => page.keyboard.press(code);
+    const pause = () => click("#pause-btn");
+    const notice = message => has("#save-notice:text-is('" + message + "')");
+    const readRed = () => page.evaluate(() =>
+        document.querySelector("canvas").getContext("2d").getImageData(4,4,1,1).data[0]);
+    const loadCart = async (name, prefix) => {
+        await select(name,batteryProbe(prefix));
+        await page.waitForFunction(() => window.snesStats().fields > 4);
+        await pause();
+    };
+    await loadCart("Count.sfc",false);
+    if (standalone) assert.equal(await readRed(),8);
+    assert.equal(await page.locator("#save-slot option").count(),9);
+    const original = await stats();
+    await page.setViewportSize({width:320,height:640});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({width:1024,height:768});
+    await key("Shift+Digit9");
+    await notice("Slot 9 saved.");
+    await key("F5");
+    await notice("Quick state saved.");
+    await pause();
+    await page.waitForFunction(n => window.snesStats().fields > n+4,original.fields);
+    await pause();
+    await click("#save-state");
+    await notice("Slot 9 saved.");
+    const later = await stats();
+    await key("F8");
+    await notice("Quick state loaded.");
+    assert.equal((await stats()).ticks,original.ticks);
+    await click("#load-state");
+    await notice("Slot 9 loaded.");
+    assert.equal((await stats()).ticks,later.ticks);
+    await click("#reset-btn");
+    await page.waitForFunction(n => window.snesStats().fields > n+5,later.fields);
+    await pause();
+    if (standalone) assert.equal(await readRed(),16);
+    await key("Digit9");
+    await notice("Slot 9 loaded.");
+    await has("#storage-warning");
+    if (standalone) assert.equal(await readRed(),8);
+    assert.equal((await stats()).ticks,later.ticks);
+    await click("#eject");
+    await page.reload();
+    await loadCart("Renamed.smc",true);
+    if (standalone) assert.equal(await readRed(),25, "boot count survives an older state and reload");
+    await key("F8");
+    await notice("Press F5 to create a quick save first.");
+    await key("Digit9");
+    await notice("Slot 9 loaded.");
+    assert.equal((await stats()).ticks,later.ticks);
+
+    // Corrupt only the generated cartridge's test slot.
+    await key("Shift+Digit1");
+    await notice("Slot 1 saved.");
+    await page.evaluate(() => new Promise((resolve,reject) => {
+        const request = indexedDB.open("ts-snes");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction("progress","readwrite");
+            const cursor = tx.objectStore("progress").openCursor();
+            cursor.onsuccess = () => {
+                const item = cursor.result;
+                if (!item) return;
+                if (item.key.endsWith("/slot/1")) {
+                    const broken = item.value;
+                    broken[broken.length-1] ^= 1;
+                    item.update(broken);
+                }
+                item.continue();
+            };
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onabort = () => reject(tx.error);
+        };
+    }));
+    await key("Digit1");
+    await notice("Save checksum failed");
+    assert.equal((await stats()).ticks,later.ticks);
+
+    // Delay one real IndexedDB read. A reset must supersede the old result.
+    await page.evaluate(() => {
+        const get = IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get = function (key) {
+            if (!String(key).endsWith("/slot/9")) return get.call(this,key);
+            const request = get.call(this,key);
+            const tx = this.transaction;
+            const oncomplete = tx.oncomplete;
+            Object.defineProperty(tx,"oncomplete",{
+                set(callback) {
+                    tx.addEventListener("complete", () => { window.releaseSlot = callback; });
+                },
+                get() { return oncomplete; }
+            });
+            IDBObjectStore.prototype.get = get;
+            return request;
+        };
+    });
+    await key("Digit9");
+    await page.waitForFunction(() => !!window.releaseSlot);
+    await click("#reset-btn");
+    await page.waitForFunction(n => window.snesStats().fields > n+5,later.fields);
+    await pause();
+    const before = (await stats()).ticks;
+    await page.evaluate(() => window.releaseSlot());
+    await page.waitForTimeout(60);
+    assert.equal((await stats()).ticks,before);
 }
