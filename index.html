@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e7e8eb">
+    <title>ts-SNES · Super Famicom · Console preview</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='6' r='6' fill='%232261d4'/%3E%3Ccircle cx='26' cy='16' r='6' fill='%23e63028'/%3E%3Ccircle cx='16' cy='26' r='6' fill='%23ffba00'/%3E%3Ccircle cx='6' cy='16' r='6' fill='%23039857'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="styles.css">
+    <script defer src="dist/app.js"></script>
+</head>
+<body>
+    <main class="station">
+        <div class="case">
+            <section class="handheld" aria-label="Super Famicom console preview">
+                <div class="housing" aria-hidden="true">
+                    <span class="power">Power</span>
+                    <div class="vents"></div>
+                    <span class="bits">16-BIT</span>
+                </div>
+                <div class="bezel">
+                    <div class="screen" data-display="pixel">
+                        <img src="assets/standby.png" id="art" alt="" hidden>
+                        <canvas width="256" height="224" role="img" aria-label="A cherry tree and red torii gate beside a lake at sunset beneath Mount Fuji"></canvas>
+                        <button id="open-screen" aria-label="Choose a Super Famicom cartridge file">
+                            <span id="prompt">Insert cartridge</span>
+                            <span id="hint">Click or drop a .sfc or .smc file</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="deck" role="group" aria-label="Player 1 controls">
+                    <div class="brand" aria-hidden="true"><i></i><strong>Super Famicom</strong></div>
+                    <button class="shoulder" data-pad="l" aria-label="Left shoulder">L</button>
+                    <button class="shoulder" data-pad="r" aria-label="Right shoulder">R</button>
+                    <div class="dpad" role="group" aria-label="Directional pad">
+                        <div class="cross"></div><span class="pivot"></span>
+                        <button data-pad="up" aria-label="Up"></button>
+                        <button data-pad="right" aria-label="Right"></button>
+                        <button data-pad="down" aria-label="Down"></button>
+                        <button data-pad="left" aria-label="Left"></button>
+                    </div>
+                    <div class="switches">
+                        <button data-pad="select">Select</button>
+                        <button data-pad="start">Start</button>
+                    </div>
+                    <div class="actions" role="group" aria-label="Action buttons">
+                        <button data-pad="x" aria-label="Button X"><span>X</span></button>
+                        <button data-pad="a" aria-label="Button A"><span>A</span></button>
+                        <button data-pad="b" aria-label="Button B"><span>B</span></button>
+                        <button data-pad="y" aria-label="Button Y"><span>Y</span></button>
+                    </div>
+                    <div class="speaker" aria-hidden="true"></div>
+                </div>
+            </section>
+        </div>
+
+        <section class="panel" aria-label="Emulator controls">
+            <header>
+                <div class="eyebrow"><i aria-hidden="true"></i>Super Nintendo / Super Famicom</div>
+                <h1>ts-<em>SNES</em></h1>
+            </header>
+            <button id="theme-toggle" aria-label="Dark mode" aria-pressed="false" title="Switch to dark mode">
+                <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
+                <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+            </button>
+            <div id="rom-info" aria-live="polite">
+                <svg class="cart" viewBox="0 0 42 42" aria-hidden="true">
+                    <path d="M2 10l3-4h32l3 4v25H2Z" fill="#c8c9ce" stroke="#4b4b55" stroke-width="2"/>
+                    <path d="M6 8h30v19H6z" fill="#f8f7ee"/>
+                    <path d="M9 9h24v15H9z" fill="#414253"/>
+                    <path d="M10 23l6-7 5 4 5-6 6 9" fill="#af9bd5"/>
+                    <circle cx="16" cy="14" r="3" fill="#ff9564"/>
+                    <path d="M2 15h4m-4 4h4m-4 4h4m30-8h4m-4 4h4m-4 4h4M3 30h36" stroke="#686875"/>
+                    <path d="M10 34v-2h22v2" fill="#83838c"/>
+                </svg>
+                <div class="cart-text">
+                    <strong id="info-title">No ROM loaded</strong>
+                    <span id="metadata" role="status">Drop a .sfc or .smc file</span>
+                </div>
+                <span id="info-status">Idle</span>
+                <button id="eject" title="Eject cartridge" aria-label="Eject cartridge" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14l8-10 8 10zM4 19h16"/></svg>
+                </button>
+            </div>
+            <div class="transport">
+                <input type="file" id="rom-file" accept=".sfc,.smc" hidden>
+                <button id="load-rom">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l2.5 3H19a1 1 0 0 1 1 1v2M3 19l3-9h16l-3 9z"/></svg>
+                    Load ROM
+                </button>
+                <button id="pause-btn" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M8 5v14M16 5v14" stroke-width="4"/></svg>
+                    <span>Pause</span>
+                </button>
+                <button id="reset-btn" title="Restart cartridge" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+                    Reset
+                </button>
+            </div>
+            <p id="advisory" role="status" hidden></p>
+            <p id="error" role="alert" hidden></p>
+
+            <div class="settings">
+                <div class="row volume">
+                    <button id="mute" aria-label="Mute audio" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z"/><path class="sound" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path class="silent" d="M16 9l6 6m0-6-6 6"/></svg>
+                    </button>
+                    <label for="volume">Volume</label>
+                    <input type="range" id="volume" min="0" max="100" value="50">
+                    <output id="volume-level" for="volume">50%</output>
+                </div>
+                <div class="row">
+                    <h2 id="display-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
+                        Display
+                    </h2>
+                    <div class="display" role="group" aria-labelledby="display-label">
+                        <button data-mode="pixel" aria-pressed="true"><i></i>Pixel</button>
+                        <button data-mode="smooth" aria-pressed="false"><i></i>Smooth</button>
+                        <button data-mode="crt" aria-pressed="false"><i></i>CRT</button>
+                    </div>
+                </div>
+                <div class="row state">
+                    <label for="save-slot">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l5 5v13H3V3zM8 3v6h8V3M7 21v-8h10v8"/></svg>
+                        State
+                    </label>
+                    <select id="save-slot" aria-label="Save slot" disabled><option>Slot 1</option></select>
+                    <button id="save-state" title="Save states require a running game" disabled>Save</button>
+                    <button id="load-state" title="Loading a state requires a running game" disabled>Load</button>
+                </div>
+                <div class="row">
+                    <h2>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8q4 0 5 5l1 6q-1 5-6-1H8q-5 6-6 1l1-6q1-5 5-5zM6 11h4M8 9v4M15 12h.3M18 10h.3"/></svg>
+                        Gamepad
+                    </h2>
+                    <span id="gamepad" role="status">Not connected</span>
+                    <button id="pad-setup" aria-haspopup="dialog" aria-controls="pad-dialog">Set up</button>
+                </div>
+            </div>
+
+            <div class="keyboard">
+                <div class="row">
+                    <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.2M8.4 9h.2M12 9h.2M15.5 9h.2M19 9h.2M5 12h.2M8.4 12h.2M12 12h.2M15.5 12h.2M19 12h.2M8 15h8"/></svg>Keyboard</h2>
+                    <button id="controls" aria-haspopup="dialog">Controls <span aria-hidden="true">›</span></button>
+                </div>
+                <dl>
+                    <div><dt>D-pad</dt><dd><kbd data-key="left">←</kbd><kbd data-key="up">↑</kbd><kbd data-key="down">↓</kbd><kbd data-key="right">→</kbd></dd></div>
+                    <div><dt>Start</dt><dd><kbd data-key="start">Enter</kbd></dd></div>
+                    <div><dt>Y / X</dt><dd><kbd data-key="y">A</kbd><kbd data-key="x">S</kbd></dd></div>
+                    <div><dt>Select</dt><dd><kbd data-key="select">Shift</kbd></dd></div>
+                    <div><dt>B / A</dt><dd><kbd data-key="b">Z</kbd><kbd data-key="a">X</kbd></dd></div>
+                    <div><dt>L / R</dt><dd><kbd data-key="l">Q</kbd><kbd data-key="r">W</kbd></dd></div>
+                </dl>
+            </div>
+        </section>
+    </main>
+
+    <dialog id="help" aria-labelledby="help-title">
+        <div class="eyebrow"><i aria-hidden="true"></i>ts-SNES</div>
+        <h2 id="help-title">Controls</h2>
+        <p>This preview lets you try the controls and select a local cartridge. Games, sound and saves are still in development.</p>
+        <p>Use the arrow keys or slide your thumb around the D-pad. Hold several buttons at once to try a combination.</p>
+        <dl id="key-guide"></dl>
+        <p>Connect up to two gamepads and press a button on each. Choose <strong>Set up</strong> to assign players or change the layout. The console shows Player 1 input.</p>
+        <form method="dialog" class="pad-footer"><button class="primary">Done</button></form>
+    </dialog>
+    <dialog id="pad-dialog" aria-labelledby="pad-heading">
+        <div class="eyebrow"><i aria-hidden="true"></i>ts-SNES</div>
+        <h2 id="pad-heading">Gamepad setup</h2>
+        <div id="pad-options">
+            <div class="row">
+                <label for="pad-player">Port</label>
+                <select id="pad-player"><option value="0">Player 1</option><option value="1">Player 2</option></select>
+            </div>
+            <label for="pad-select">Controller</label>
+            <select id="pad-select"></select>
+            <div class="row">
+                <label for="pad-layout">Face buttons</label>
+                <select id="pad-layout">
+                    <option value="position">SNES positions</option>
+                    <option value="labels">Xbox labels</option>
+                    <option value="custom" disabled>Custom</option>
+                </select>
+            </div>
+        </div>
+        <div class="pad-monitor">
+            <strong id="pad-name">No controller detected</strong>
+            <span id="pad-signal"></span>
+        </div>
+        <p id="pad-help" role="status"></p>
+        <div id="bindings" role="group" aria-label="Button assignments"></div>
+        <div id="pad-actions">
+            <div class="pad-footer">
+                <button id="pad-test">Test buttons</button>
+                <button id="pad-defaults">Restore defaults</button>
+            </div>
+            <div class="pad-footer">
+                <button id="pad-cancel">Cancel</button>
+                <button class="primary" id="pad-apply">Apply</button>
+            </div>
+        </div>
+        <div id="button-test" hidden>
+            <div id="test-results" aria-label="Button test results"></div>
+            <div class="pad-footer">
+                <button id="test-cancel">Cancel</button>
+                <button id="test-back">Back</button>
+                <button id="test-skip">Skip</button>
+                <button class="primary" id="test-apply" hidden>Use mapping</button>
+            </div>
+        </div>
+    </dialog>
+</body>
+</html>

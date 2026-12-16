@@ -1,0 +1,36 @@
+# Private cartridges, dumps and firmware
+[Rr][Oo][Mm][Ss]/
+[Bb][Ii][Oo][Ss]/
+[Ff][Ii][Rr][Mm][Ww][Aa][Rr][Ee]/
+local/
+*.[sS][fF][cC]
+*.[sS][mM][cC]
+*.[sS][wW][cC]
+*.[fF][iI][gG]
+*.[bB][iI][nN]
+*.[rR][oO][mM]
+*.[zZ][iI][pP]
+*.7[zZ]
+*.[sS][pP][cC]
+*.[iI][pP][lL]
+
+# Player data and local diagnostics
+saves/
+states/
+traces/
+reports/
+*.[sS][aA][vV]
+*.[sS][rR][mM]
+*.[sS][tT][aA][tT][eE]*
+*.[0-9][0-9][0-9]
+*.log
+.env
+.env.*
+
+# Generated output and dependencies
+node_modules/
+dist/
+.cache/
+coverage/
+*.tsbuildinfo
+.DS_Store

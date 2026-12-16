@@ -1,0 +1,22 @@
+{
+  "name": "ts-snes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit --strict --target ES2022 --module NodeNext --lib ES2022 src/gamepads.ts src/snes.ts",
+    "build:preview": "tsc && esbuild dist/main.js --bundle --target=es2022 --format=iife --outfile=dist/app.js",
+    "build": "npm run build:preview && node scripts/build-app.mjs",
+    "trace": "tsc && node scripts/trace.mjs",
+    "inspect": "tsc && node scripts/inspect.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:browser": "npm run build && node tests/preview.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.61.1",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "fast-sha256": "1.3.0"
+  }
+}

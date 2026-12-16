@@ -1,0 +1,79 @@
+# ts-SNES implementation plan
+
+[Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
+
+**Status · Milestone 1 complete, December 16, 2026.** The [console preview](../index.html) inspects a local cartridge through reset. The [Node trace](TECHNICAL.md#reset-probe) runs a generated program. Gameplay testing starts later.
+
+## First playable target
+
+Start with a North American NTSC console using separate CPU and PPU chips, revision IDs 2/1/3, standard controllers, LoROM and HiROM, with and without battery RAM. Start at 256 × 224, preserve the hardware's field timing and produce stereo sound from the emulated audio processor. Treat region, chip revision and cartridge wiring as separate choices.
+
+Use **Super Mario World** for the first local playthrough. From cold power-on, reach the title, start a file, move, jump, enter a level and cross a scene boundary with continuous sound. Check reset separately, then replay from the same initial state. Use **F-Zero** to check Mode 7 and **Chrono Trigger** to exercise HiROM, FastROM and saves. Generated programs remain the reproducible tests for every step.
+
+## Milestones
+
+### 0. Establish the console and project layout
+
+- [x] Protect local cartridges, firmware, saves, traces, dependencies and output before any Git staging. Check mixed-case extensions and the whole `roms/` directory. Keep the project independent of the other checkouts.
+- [x] Use one upright shell on phones and desktops. Use the Super Famicom’s light grey plastic, a charcoal screen recess, blue X, green Y, red A, yellow B, a beveled D-pad and reachable L/R shoulder controls. Put X above, A right, B below and Y left. Give Select and Start their own buttons. Use original 16-bit standby artwork.
+- [x] Show a 512 × 448 viewport at desktop size when space permits. Keep the panel beside the console on wide screens and below on phones. Include light/dark page themes, Pixel/Smooth/CRT, file selection and drop, volume, Mute, Pause, Reset, Eject, State and Controls. Disable actions that need a running machine.
+- [x] Support simultaneous touch and keyboard feedback plus **Gamepad → Set up** for two ports. Include automatic or pinned assignment, direction axes, a live input monitor, guided remapping, restore defaults, Apply and Cancel. Default to physical positions and let players choose label matching. Test 8BitDo and Xbox layouts explicitly.
+
+**Verified** — The [console preview](console.png) runs from the development page and standalone HTML. Both themes passed Chrome layout checks at 1440 × 900, 1280 × 720, 1024 × 768, 870 × 720, 768 × 1024, 390 × 844 and 320 × 640. At 1440 × 900 the viewport measures 512 × 448. Checks included keyboard focus, simulated multi-touch diagonals with B, Y and R, cancellation, remapping, two ports, reconnect, file replacement, display settings and eject. See [reproduction steps](TECHNICAL.md#console-preview). The automated tests simulated 8BitDo and Xbox controllers. The user also confirmed successful hands-on checks with Xbox and zBuffalo SNES controllers.
+
+### 1. Boot a generated cartridge in Node
+
+- [x] Set up a locked Node 22 build, strict TypeScript targeting ES2022, Node tests and a separate type check without DOM libraries. Keep the browser preview usable.
+- [x] Parse raw and copier-prefixed images, record candidate scores and compute a normalized identity. Test missing headers, two possible maps, non-power-of-two sizes and an unsupported board. Reject an invalid replacement without losing the running session.
+- [x] Implement the 24-bit bus, WRAM and mirrors, vector reads, the first 65C816 instructions and the trace recorder. Stop with a bounded diagnostic on an unimplemented instruction.
+
+**Verified** — A clean Node 22 install with no local games passed both type checks and 26 tests. `npm run trace` matched all four [reset probes](TECHNICAL.md#reset-probe) through the first branch, with equal normalized hashes within each mapping. Each run wrote `34 12 5A` at `$7E:0000` in 252 master ticks starting at the first vector read. Chrome checked both pages offline, including a late read after eject and a failed replacement.
+
+**Local inspection** — `npm run inspect` verified reset vectors and entry bytes in 75 of 84 files. The remaining nine require additional mapping or cartridge hardware. [Inspection details](TECHNICAL.md#milestone-1-inspection) separate header warnings from unsupported boards. No game instructions were executed during the survey.
+
+### 2. Establish timing, interrupts and transfers
+
+- [ ] Complete the 65C816 instruction set, including native and emulation modes, variable widths, decimal arithmetic, bank wrapping, block moves, interrupt entry, WAI and STP. Compare bus cycles as well as final CPU state.
+- [ ] Add the [master clock and beam counters](TECHNICAL.md#timing-contract), memory speed selection, refresh stalls, arithmetic unit, VBlank NMI, H/V IRQ and manual and automatic controller reads. Keep cold power and reset distinct.
+- [ ] Implement all eight DMA channels and HDMA using the live bus and PPU ports. Check transfer patterns, address wrapping, startup overhead, channel priority and collisions.
+
+**Exit check** — Match the two-field clock total. Demonstrate a FastROM access changing duration while the low-bank mirror stays slow. Check a transfer over a bank boundary, an interrupt pending during DMA and a controller read around the busy interval. Record the first divergent tick on failure.
+
+### 3. Bring up the sound computer
+
+- [ ] Implement the S-SMP, SPC700, timers, 64 KiB of audio RAM and directional ports. Complete an upload and execute a changing challenge/response before relying on a game to boot.
+- [ ] Add eight S-DSP voices, BRR decoding, interpolation, envelope control, pitch modulation, noise, stereo mixing and echo. Check access order against shared audio RAM.
+- [ ] Run the sound clock independently. Route native samples through a bounded browser queue and resampler. Mute must leave the emulated audio processor running.
+
+**Exit check** — Pass the [clock accumulator](TECHNICAL.md#timing-contract) and [sound upload](TECHNICAL.md#sound-and-boot) checks. Compare native stereo samples for a generated looping sound with and without echo. Repeat with different host buffer sizes and audio muted.
+
+### 4. Render and play
+
+- [ ] First render an original Mode 1 scene with a scrolling tile layer, overlapping objects, a window and an HDMA color change. Compare native pixels and line events before browser filtering.
+- [ ] Add Mode 7 transforms, windows, priority, color math and timed writes. Complete modes 0–7, mosaic, offset-per-tile, high resolution, overscan and interlace in independently reported tests.
+- [ ] Wire the same machine into the browser. Run the first playable sequence, an F-Zero race start, a HiROM scene change and a two-pad round in Street Fighter II. Check pause, resume, reset, tab suspension and eject.
+- [ ] Measure execution and presentation separately. Record CPU time, frame-time percentiles, queued audio and underruns for the same input before and after optimizations.
+
+**Exit check** — Verify the first playable sequence with movement and sound. Repeat 600 recorded fields in Node and the browser with identical native frame, sample and state hashes. Check ten minutes of foreground playback for drift and underruns on a named desktop and phone. List missing effects or speed shortfalls explicitly.
+
+### 5. Protect progress and prepare an offline build
+
+- [ ] Persist battery RAM separately from snapshots. Provide nine per-game IndexedDB slots, Shift+1–9 to save, 1–9 to load and session-only F5/F8 quick save/load. Test blocked storage and stale asynchronous operations.
+- [ ] Validate version, profile, game identity, size and checksum before loading. Preserve newer battery data when loading a historical snapshot. Test a renamed image and its raw/copier equivalents.
+- [ ] Verify both NTSC regions and PAL timing with appropriate inputs. Keep revision-specific differences and unsupported cartridges visible. Document the tested combinations.
+- [ ] Package `dist/app/index.html` as the single-file `ts-SNES.html` with CSS, original artwork, fonts, notices, code and audio worklet. Document actual build commands, controls and remaining limits.
+
+**Exit check** — Restore during a transfer and an echo tail, then compare the next 120 fields exactly. Reject truncated, wrong-game and wrong-profile saves without changing the session. Confirm in-game progress through power-off and reload. Build in a clean checkout with no private media and play the generated test offline.
+
+## Expansion hardware
+
+Identify special boards in milestone 1. Implement each after the base machine has a reliable reference trace. Start with the following candidates from the local collection. Confirm each board independently of its filename.
+
+| Candidate | Local exercise | First proof |
+| --- | --- | --- |
+| DSP-1 family | Pilotwings, Super Mario Kart | Command framing, busy state and fixed-point results |
+| Super FX / GSU | Star Fox, Yoshi’s Island | CPU handoff, shared memory, plot output and completion interrupt |
+| SA-1 | Super Mario RPG | Reset release, shared RAM arbitration, arithmetic, DMA and IRQ delivery |
+| Cx4 | Mega Man X2 and X3 | Command inputs, transformed coordinates and output RAM |
+
+Treat ExHiROM as a mapping problem separate from added processors. Keep later boards, accessories and 1CHIP differences in separate test groups. A recognized board, a boot, a title screen, interactive play and verified save restoration are distinct results.
