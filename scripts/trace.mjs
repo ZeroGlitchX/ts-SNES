@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Snes } from "../dist/snes.js";
 import { Trace } from "../dist/bus.js";
-import { probe } from "../tests/probe.mjs";
+import { probe, interruptProbe } from "../tests/probe.mjs";
 
 const hex = (value, width = 2) => "$" + value.toString(16).toUpperCase().padStart(width, "0");
 let reference;
@@ -35,3 +35,15 @@ for (const e of reference) {
         : e.kind === "idle" ? "" : hex(e.address, 6) + " " + hex(e.value);
     console.log(time, e.kind.padEnd(11), detail);
 }
+
+console.log("\nNative interrupt probe");
+const trace = new Trace(64, e => ["align","setup","resume","vblank","nmi-line","nmi","joy"].includes(e.kind));
+const machine = new Snes(interruptProbe(), {trace});
+machine.setPad(1,0x8810);
+machine.setPad(2,0x4450);
+machine.runUntil(m => m.cpu.stopped,64);
+for (const e of trace.events) console.log(String(e.tick).padStart(6), e.kind, "+" + e.clocks);
+const results = [0,1,2,3].map(i=>machine.bus.peek(0x7f0000+i));
+assert.deepEqual(results, [0x10,0x88,0x50,0x44]);
+assert.equal(machine.bus.ticks,317340);
+console.log("RTI then STP at", machine.bus.ticks, "master ticks, WRAM", results.map(n=>hex(n)).join(" "));

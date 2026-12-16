@@ -18,6 +18,9 @@ export class Snes {
         this.cpu = new Cpu(this.bus);
     }
 
+    reset() { this.bus.reset(); this.cpu.reset(); }
+    setPad(port: 1 | 2, mask: number) { this.bus.io.pads.set(port, mask); }
+
     step() { return this.cpu.step(); }
 
     runUntil(stop: (machine: Snes) => boolean, limit: number): number {

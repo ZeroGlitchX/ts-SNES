@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Trace } from "../dist/bus.js";
-import { UnsupportedOpcode } from "../dist/cpu.js";
 import { Snes } from "../dist/snes.js";
 import { probe, program } from "./probe.mjs";
 
@@ -122,18 +121,6 @@ test("BRA accounts for emulation-mode page crossing and preserves program bank",
     native.runUntil(s => s.cpu.address === 0x8080fd,3);
     assert.equal(native.step(),22);
     assert.equal(native.cpu.address,0x808101);
-});
-
-test("faults latch at the first unsupported opcode without further fetches", () => {
-    const trace = new Trace();
-    const snes = new Snes(probe("HiROM",{code:[0xea,0x02]}),{trace});
-    snes.step();
-    assert.throws(() => snes.step(), e => e instanceof UnsupportedOpcode &&
-        e.address === 0x8001 && e.opcode === 2 && e.tick === 30);
-    const count = trace.events.length;
-    assert.throws(() => snes.step(), e => e === snes.cpu.fault);
-    assert.equal(snes.bus.ticks,38);
-    assert.equal(trace.events.length,count);
 });
 
 test("a loop stops at its budget and trace memory stays bounded", () => {

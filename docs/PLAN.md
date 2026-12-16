@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 1 complete, December 16, 2026.** The [console preview](../index.html) inspects a local cartridge through reset. The [Node trace](TECHNICAL.md#reset-probe) runs a generated program. Gameplay testing starts later.
+**Status · Milestone 2 complete, December 16, 2026.** The [console preview](../index.html) inspects a local cartridge through reset. The [Node trace](TECHNICAL.md#reset-probe) runs generated reset and interrupt programs. Gameplay testing starts later.
 
 ## First playable target
 
@@ -33,11 +33,13 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 ### 2. Establish timing, interrupts and transfers
 
-- [ ] Complete the 65C816 instruction set, including native and emulation modes, variable widths, decimal arithmetic, bank wrapping, block moves, interrupt entry, WAI and STP. Compare bus cycles as well as final CPU state.
-- [ ] Add the [master clock and beam counters](TECHNICAL.md#timing-contract), memory speed selection, refresh stalls, arithmetic unit, VBlank NMI, H/V IRQ and manual and automatic controller reads. Keep cold power and reset distinct.
-- [ ] Implement all eight DMA channels and HDMA using the live bus and PPU ports. Check transfer patterns, address wrapping, startup overhead, channel priority and collisions.
+- [x] Complete the 65C816 instruction set, including native and emulation modes, variable widths, decimal arithmetic, bank wrapping, block moves, interrupt entry, WAI and STP. Compare bus cycles as well as final CPU state.
+- [x] Add the [master clock and beam counters](TECHNICAL.md#timing-contract), memory speed selection, refresh stalls, arithmetic unit, VBlank NMI, H/V IRQ and manual and automatic controller reads. Keep cold power and reset distinct.
+- [x] Implement all eight DMA channels and HDMA using the live bus and PPU ports. Check transfer patterns, address wrapping, startup overhead, channel priority and collisions.
 
 **Exit check** — Match the two-field clock total. Demonstrate a FastROM access changing duration while the low-bank mirror stays slow. Check a transfer over a bank boundary, an interrupt pending during DMA and a controller read around the busy interval. Record the first divergent tick on failure.
+
+**Verified** — The [CPU comparison and timing probes](TECHNICAL.md#milestone-2-results) passed. The two fields took 714,732 master ticks. A native-mode probe exercised DMA, NMI, both automatic controller results and RTI. The browser remains a cartridge preview.
 
 ### 3. Bring up the sound computer
 

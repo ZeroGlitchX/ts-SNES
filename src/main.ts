@@ -65,6 +65,7 @@ audioControls();
 // Build and reset a candidate without executing game code. The existing
 // selection stays usable until the new file has passed all cartridge checks.
 const session = new Session();
+const padMasks = new Uint16Array(2);
 const fileInput = element<HTMLInputElement>("rom-file");
 const eject = element("eject");
 const error = element("error");
@@ -97,6 +98,8 @@ async function choose(file?: File) {
             return new Uint8Array(await file.arrayBuffer());
         });
         if (!machine) return;
+        machine.setPad(1, padMasks[0]);
+        machine.setPad(2, padMasks[1]);
         const { header, romSize, identity } = machine.cartridge;
         const vector = machine.cpu.pc.toString(16).toUpperCase().padStart(4, "0");
         document.body.dataset.state = "selected";
@@ -137,4 +140,7 @@ window.addEventListener("drop", event => {
 const help = element<HTMLDialogElement>("help");
 element("key-guide").replaceChildren(...Array.from(document.querySelectorAll(".keyboard dl > div"), row => row.cloneNode(true)));
 element("controls").onclick = () => help.showModal();
-setupInput();
+setupInput((port, mask) => {
+    padMasks[port - 1] = mask;
+    session.machine?.setPad(port, mask);
+});

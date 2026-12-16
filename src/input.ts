@@ -7,7 +7,7 @@ const keys: Record<string, Control> = {
     KeyS: "x", KeyA: "y", KeyZ: "b", KeyX: "a", KeyQ: "l", KeyW: "r"
 };
 
-export function setupInput() {
+export function setupInput(output: (port: 1 | 2, mask: number) => void) {
     const buttons = document.querySelectorAll<HTMLButtonElement>("[data-pad]");
     const caps = document.querySelectorAll<HTMLElement>(".keyboard kbd");
     const dpad = document.querySelector<HTMLElement>(".dpad")!;
@@ -21,6 +21,7 @@ export function setupInput() {
         for (const m of sources.values()) mask |= m;
         if (mask === shown) return;
         shown = mask;
+        output(1, mask);
         for (const node of [...buttons, ...caps]) {
             const control = (node.dataset.pad ?? node.dataset.key) as Control;
             node.classList.toggle("held", !!(mask & bits[control]));
@@ -68,10 +69,14 @@ export function setupInput() {
     window.addEventListener("keyup", event => update(event.code, 0));
     function release() {
         sources.clear();
+        output(2, 0);
         update("pad", 0);
     }
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", release);
     for (const dialog of document.querySelectorAll("dialog")) dialog.addEventListener("beforetoggle", release);
-    setupGamepads(mask => update("pad", mask));
+    setupGamepads((one, two) => {
+        update("pad", one);
+        output(2, two);
+    });
 }

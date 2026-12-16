@@ -28,7 +28,7 @@ function text(node: Node, value: string) {
     if (node.textContent !== value) node.textContent = value;
 }
 
-export function setupGamepads(output: (mask: number) => void) {
+export function setupGamepads(output: (one: number, two: number) => void) {
     const dialog = element<HTMLDialogElement>("pad-dialog");
     const port = element<HTMLSelectElement>("pad-player");
     const select = element<HTMLSelectElement>("pad-select");
@@ -174,14 +174,16 @@ export function setupGamepads(output: (mask: number) => void) {
             || (message ? "Unavailable" : "Not connected"));
         if (dialog.open) monitor(devices, devices.find(d => d.id === ports[Number(port.value)]), message);
         const paused = document.hidden || !document.hasFocus() || dialog.open || element<HTMLDialogElement>("help").open;
-        let mask = 0;
+        let one = 0, two = 0;
         for (const device of devices) {
             const held = maskFor(device.profile.map, device.inputs);
             if (!held) blocked.delete(device.id);
             else if (paused) blocked.add(device.id);
-            if (device.id === ports[0] && !paused && !blocked.has(device.id)) mask = held;
+            if (paused || blocked.has(device.id)) continue;
+            if (device.id === ports[0]) one = held;
+            if (device.id === ports[1]) two = held;
         }
-        output(mask);
+        output(one, two);
         if ((pads.length || dialog.open) && document.hasFocus() && !document.hidden) frame = requestAnimationFrame(update);
     }
 
@@ -263,7 +265,7 @@ export function setupGamepads(output: (mask: number) => void) {
         if (test) showTest();
         capture = undefined;
         cancelAnimationFrame(frame);
-        output(0);
+        output(0, 0);
     });
     for (const type of ["focus", "gamepadconnected", "gamepaddisconnected"]) window.addEventListener(type, update);
     document.addEventListener("visibilitychange", update);

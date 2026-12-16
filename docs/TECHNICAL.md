@@ -2,13 +2,13 @@
 
 [Overview](../README.md) · [Implementation plan](PLAN.md) · [Hardware references](#hardware-references)
 
-**Milestone 1 · December 16, 2026.** The machine can inspect LoROM and HiROM cartridges, read the reset vector and run the generated CPU probe. Other devices and the two-field timing contract are design targets.
+**Milestone 2 · December 16, 2026.** The headless machine runs 65C816 instructions, schedules NTSC timing, polls two controllers and transfers data through PPU and WRAM ports. The [results](#milestone-2-results) include CPU comparisons, master ticks and remaining uncertainties.
 
 ## Console preview
 
 [The template](../index.html) and [styles](../styles.css) present an upright Super Famicom shell. [main.ts](../src/main.ts) draws the original Mount Fuji scene onto the 256 × 224 canvas and passes local files to [Session](../src/snes.ts). A selection receives a revision number before the read begins. A later selection or eject invalidates that number, even if the older read fails. Only a successfully constructed candidate replaces the current machine. The display filter is applied after drawing. The Japanese controller styling is independent of the future hardware region.
 
-[input.ts](../src/input.ts) merges keyboard, pointer and Player 1 gamepad masks by source. Release or cancellation clears only that source. [gamepads.ts](../src/gamepads.ts) defines the logical button bits and assignments without browser dependencies. [padSetup.ts](../src/padSetup.ts) handles both ports and persists reviewed changes under the ts-SNES storage prefix. Player 2 input is visible in setup. The machine-side pad protocol belongs to milestone 2.
+[input.ts](../src/input.ts) merges keyboard, pointer and Player 1 gamepad masks by source. Release or cancellation clears only that source. [gamepads.ts](../src/gamepads.ts) defines the logical button bits and assignments without browser dependencies. [padSetup.ts](../src/padSetup.ts) handles both ports and persists reviewed changes under the ts-SNES storage prefix. Both port masks reach the selected machine. Only Player 1 drives the illuminated controls. A new selection inherits the current masks.
 
 Run `npm ci`, `npm run typecheck`, `npm test` and `npm run test:browser` with Node 22 and Chrome. The [seven unit checks](../tests/gamepads.test.mjs) exercise layouts, raw inputs, port ownership, remapping and guided capture. The [browser checks](../tests/preview.mjs) use generated files and simulated pads offline. They compare the artwork in both builds, exercise both themes and confirm that a button held through setup must be released before use. The [packager](../scripts/build-app.mjs) embeds the font, license, image, CSS and script into a standalone file. It does not scan local cartridge directories.
 
@@ -30,7 +30,7 @@ Nintendo of America supplied a two-volume [Super Nintendo development manual](ht
 
 ## Machine boundaries
 
-One headless [Snes](../src/snes.ts) instance owns all mutable machine state. Construction reads the reset vector. `step()` executes one instruction and returns its duration. `runUntil(predicate, limit)` evaluates the stop condition after each instruction and raises an error on budget exhaustion. Power, warm reset and timed inputs will be modeled separately. Both Node and the browser consume its output. Keep file handles, browser time, storage, rendering filters and host audio queues outside snapshots.
+One headless [Snes](../src/snes.ts) instance owns all mutable machine state. Construction creates fresh memory and reads the reset vector. `reset()` reinitializes the CPU and device controls while preserving elapsed time, work RAM, cartridge RAM and PPU memories. `step()` returns the master ticks consumed by one instruction, one block-move byte, interrupt entry or a waiting cycle. `runUntil(predicate, limit)` tests after each step and raises an error on budget exhaustion. `setPad(1 | 2, mask)` changes a controller at the current machine time. Keep file handles, browser time, storage, rendering filters and host audio queues outside snapshots.
 
 ```text
                 Node tests or browser host
@@ -49,7 +49,7 @@ One headless [Snes](../src/snes.ts) instance owns all mutable machine state. Con
                              independent oscillator
 ```
 
-| Proposed module | Owns | First observation |
+| Module or planned module | Owns | First observation |
 | --- | --- | --- |
 | `snes.ts`, `timing.ts` | Assembly, master ticks, beam, pending edges and sound-clock phase | Same result in one long run and irregular steps |
 | `cpu.ts` | 65C816 registers, modes, flags, opcode sequencing, bus and idle cycles | Reset fetches and width transitions |
@@ -58,7 +58,7 @@ One headless [Snes](../src/snes.ts) instance owns all mutable machine state. Con
 | `dma.ts` | Shared channel registers, transfer phases, HDMA tables and arbitration | CPU waits while the beam and sound continue |
 | `ppu.ts`, `video.ts` | Memory ports, counters, fetch/latch state, layer priority, windows and pixel output | An HDMA write changes only the affected lines or pixels |
 | `spc700.ts`, `smp.ts`, `dsp.ts` | Sound instructions, boot overlay, audio RAM, ports, timers, voices and echo | An uploaded program answers and produces known samples |
-| `controllers.ts` | Strobe, latched bits, serial shifts and automatic polling | Manual and automatic reads agree on held inputs |
+| `cpuIo.ts` (controllers) | Strobe, latched bits, serial shifts and automatic polling | Manual and automatic reads agree on held inputs |
 | `state.ts` | Bounded encoding and validation of complete machine state | Exact future replay, including pending work |
 
 Combine small, related modules when they share one responsibility. Keep register masks and constants beside the device that owns them. Give the cartridge decoder hooks for reads, writes, clocks and IRQs. Keep board-specific behavior inside those hooks.
@@ -106,7 +106,7 @@ The 80 files with one candidate yielded 80 distinct normalized SHA-256 hashes. F
 
 The 75 accepted images had distinct hashes. Five had warnings, including four recalculated checksum mismatches and two unusual map bytes, with one image in both groups. The duplicate-header case resolved to LoROM. The six MiB image was identified as ExHiROM and declined. These checks stop before executing any game instruction.
 
-[The bus](../src/bus.ts) gives WRAM precedence at banks `$7E–$7F` and mirrors the first 8 KiB into the low system windows. It follows the [ordinary cartridge maps](https://snes.nesdev.org/wiki/Memory_map) for ROM and uses the common SRAM windows at `$70–$7D/$F0–$FF:0000–7FFF` for LoROM and `$20–$3F/$A0–$BF:6000–7FFF` for HiROM. Cartridge RAM is volatile in this milestone. I/O currently returns the last driven byte. The speed hint in a header never enables FastROM by itself.
+[The bus](../src/bus.ts) gives WRAM precedence at banks `$7E–$7F` and mirrors the first 8 KiB into the low system windows. It follows the [ordinary cartridge maps](https://snes.nesdev.org/wiki/Memory_map) for ROM and uses the common SRAM windows at `$70–$7D/$F0–$FF:0000–7FFF` for LoROM and `$20–$3F/$A0–$BF:6000–7FFF` for HiROM. Cartridge RAM is volatile in this milestone. Undriven CPU data bits retain the last bus value. Reads can acknowledge interrupts or advance memory ports, while `peek()` leaves them intact. The speed hint in a header never enables FastROM by itself.
 
 ## Reset probe
 
@@ -129,7 +129,7 @@ Stop on the first taken branch. Expect native mode, 8-bit accumulator, 16-bit in
 
 ### Reproduce the trace
 
-Run `npm run trace` to build and execute [the diagnostic](../scripts/trace.mjs). [The fixture](../tests/probe.mjs) creates all four inputs in memory. [The boot tests](../tests/boot.test.mjs) independently assert addresses, bytes, instruction boundaries, clocks and flags. A trace has a configurable event limit with a dropped-event count. The first unsupported opcode latches the address, opcode and tick. Further calls stop without fetching more bytes.
+Run `npm run trace` to build and execute [the diagnostic](../scripts/trace.mjs). [The fixture](../tests/probe.mjs) creates all four inputs in memory. [The boot tests](../tests/boot.test.mjs) independently assert addresses, bytes, instruction boundaries, clocks and flags. A trace has a configurable event limit with a dropped-event count. An optional event filter keeps a long transfer from consuming space reserved for interrupt edges.
 
 | Observation | Expected and measured |
 | --- | --- |
@@ -138,7 +138,29 @@ Run `npm run trace` to build and execute [the diagnostic](../scripts/trace.mjs).
 | Final CPU state | `PC=$8014`, `A=$125A`, `E=0`, `M=1`, `X flag=0` |
 | Clock total | 2 vector reads, 22 program reads and 3 writes at 8 ticks each, plus 6 internal cycles at 6 ticks each, totaling 252 |
 
-[CPU implementation](../src/cpu.ts) covers 17 opcodes across flag and mode changes, immediate loads, selected absolute and long transfers, jumps, BRA and NOP. The timings use the [WDC operation tables](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf), [65C816 opcode reference](https://undisbeliever.net/snesdev/65816-opcodes.html) and the reset speed map. Tick zero is the start of the first vector read. Reset circuitry before that point, refresh, DMA contention and interrupt sampling are outside this measurement. The trace verifies the software against the calculated sequence. A physical console timing capture remains open.
+[CPU implementation](../src/cpu.ts) covers all opcodes. The original reset probe exercises a small subset. The timings use the [WDC operation tables](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf), [65C816 opcode reference](https://undisbeliever.net/snesdev/65816-opcodes.html) and the reset speed map. Tick zero is the start of the first vector read. Reset circuitry before that point, refresh, DMA contention and interrupt sampling are outside this measurement. The trace verifies the software against the calculated sequence. A physical console timing capture remains open.
+
+## Milestone 2 results
+
+**CPU comparison.** Run `npm run vectors -- /path/to/65816/v1` with the [pinned SingleStepTests revision](https://github.com/SingleStepTests/65816/tree/307c63f5673c8c6b861c52f71ddb89212a227480). The [runner](../scripts/vectors.mjs) compared **5,080,400 cases and 26,144,846 cycles with zero differences** across 512 files. It tests both modes, registers, memory, active bus address, direction, value and idle positions. It masks the emulation stack to page one, treats cycles with no valid address signal as internal and excludes the terminal no-clock marker for WAI/STP. It reports the first differing case and cycle per file. The corpus uses flat memory and provides no SNES timing or physical pin validation.
+
+**Clock and I/O.** [Timing tests](../tests/timing.test.mjs) reached field boundaries at 357,368 and 714,732 ticks with single ticks, irregular chunks and a single advance. The nominal sound clock reached 34,077 cycles with phase 24,999. Enabling MEMSEL changed the high mirror from eight ticks to six while the low mirror stayed at eight. [CPU I/O](../src/cpuIo.ts) separates an interrupt source, enable, pending edge and CPU sample. Reads sample four ticks before the end of the access. Writes commit at the end. Refresh stalls affect elapsed time inside the current bus cycle. `Timing.advance` advances only device time for probes. Run CPU steps to service DMA requests.
+
+**Transfers.** [Transfer tests](../tests/dma.test.mjs) check all eight patterns, priority, zero count, conflicts, direct and indirect tables, line repeats and HDMA preemption. A pattern-1 transfer from `$7E:FFFE` reads `FFFE, FFFF, 0000, 0001` in bank `$7E` and writes VRAM words `$2211` and `$4433`. The trace check reports the first divergent tick. See [Nintendo Book I, Appendix B](https://archive.org/stream/SNESDevManual/book1_djvu.txt), [DMA registers](https://snes.nesdev.org/wiki/DMA_registers) and [HDMA examples](https://snes.nesdev.org/wiki/HDMA_examples).
+
+The second `npm run trace` program switches to native mode, enables automatic reads and NMI, then starts a fixed-source DMA to the WRAM port. This is the reference sequence for the chosen reset phase.
+
+| Master tick | Observation |
+| --- | --- |
+| 434 | After the post-request opcode fetch, DMA waits six ticks for alignment |
+| 456 | First byte after two eight-tick setup periods |
+| 306,900 / 306,902 | VBlank begins and the NMI edge becomes pending during DMA |
+| 307,198–311,422 | The automatic controller read holds busy for 4,224 ticks |
+| 316,936 | 38,400 bytes × 8 ticks plus 232 refresh pauses × 40 ticks have elapsed since the first byte |
+| 316,946 | Four resynchronization ticks and a six-tick internal CPU cycle later, native NMI entry starts |
+| 317,340 | After acknowledgement and RTI, STP has executed. WRAM at `$7F:0000` holds `10 88 50 44` |
+
+**Scope.** A separate local check stepped each of 75 accepted images 30,000 times. All reached that bound and 27 read the sound-port range. Nine unsupported images remained excluded. Boot completion, gameplay and output fidelity are unverified. The browser still stops before game code. The sound clock is a phase accumulator only. The [PPU ports](../src/ppu.ts) cover memory access and beam latches. Active-display fetch conflicts, raster output, sound ports, PAL, physical power-up phase, exact DMA sampling and resumption, interrupt races, disturbed controller reads and board-specific glitches remain open for hardware comparison. The implementation uses a four-tick read and four-tick write split for DMA and the NTSC phase in [Anomie's timing notes](https://github.com/akatsuki105/snes-docs-ja/blob/main/others/anomie/timing.txt).
 
 ## Timing contract
 

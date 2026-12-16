@@ -7,6 +7,7 @@
     "build:preview": "tsc && esbuild dist/main.js --bundle --target=es2022 --format=iife --outfile=dist/app.js",
     "build": "npm run build:preview && node scripts/build-app.mjs",
     "trace": "tsc && node scripts/trace.mjs",
+    "vectors": "tsc && node scripts/vectors.mjs",
     "inspect": "tsc && node scripts/inspect.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:browser": "npm run build && node tests/preview.mjs"
