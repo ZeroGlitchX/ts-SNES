@@ -2,15 +2,15 @@
 
 [Overview](../README.md) · [Implementation plan](PLAN.md) · [Hardware references](#hardware-references)
 
-**Milestone 2 · December 16, 2026.** The headless machine runs 65C816 instructions, schedules NTSC timing, polls two controllers and transfers data through PPU and WRAM ports. The [results](#milestone-2-results) include CPU comparisons, master ticks and remaining uncertainties.
+**Milestone 4 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot) and [Milestone 4 results](#milestone-4-results) for what has been verified.
 
 ## Console preview
 
-[The template](../index.html) and [styles](../styles.css) present an upright Super Famicom shell. [main.ts](../src/main.ts) draws the original Mount Fuji scene onto the 256 × 224 canvas and passes local files to [Session](../src/snes.ts). A selection receives a revision number before the read begins. A later selection or eject invalidates that number, even if the older read fails. Only a successfully constructed candidate replaces the current machine. The display filter is applied after drawing. The Japanese controller styling is independent of the future hardware region.
+[The template](../index.html) and [styles](../styles.css) present an upright Super Famicom shell. [main.ts](../src/main.ts) draws the original Mount Fuji scene onto the 256 × 224 canvas and passes local files to [Session](../src/snes.ts). A selection receives a revision number before the read begins. A later selection or eject invalidates that number, even if the older read fails. Only a successfully constructed candidate replaces the current machine. Playback starts on selection. Pause, tab suspension, reset and eject discard host audio and pending presentations. The display filter is applied after drawing. The Japanese controller styling is independent of the future hardware region.
 
 [input.ts](../src/input.ts) merges keyboard, pointer and Player 1 gamepad masks by source. Release or cancellation clears only that source. [gamepads.ts](../src/gamepads.ts) defines the logical button bits and assignments without browser dependencies. [padSetup.ts](../src/padSetup.ts) handles both ports and persists reviewed changes under the ts-SNES storage prefix. Both port masks reach the selected machine. Only Player 1 drives the illuminated controls. A new selection inherits the current masks.
 
-Run `npm ci`, `npm run typecheck`, `npm test` and `npm run test:browser` with Node 22 and Chrome. The [seven unit checks](../tests/gamepads.test.mjs) exercise layouts, raw inputs, port ownership, remapping and guided capture. The [browser checks](../tests/preview.mjs) use generated files and simulated pads offline. They compare the artwork in both builds, exercise both themes and confirm that a button held through setup must be released before use. The [packager](../scripts/build-app.mjs) embeds the font, license, image, CSS and script into a standalone file. It does not scan local cartridge directories.
+Run `npm ci`, `npm run typecheck`, `npm test` and `npm run test:browser` with Node 22 and Chrome. The [seven unit checks](../tests/gamepads.test.mjs) exercise layouts, raw inputs, port ownership, remapping and guided capture. The [browser checks](../tests/preview.mjs) use generated files and simulated pads offline. They compare the artwork in both builds, exercise both themes, check game controls, render the original scene and verify pause, simulated visibility changes, reset, failed replacement, eject and silent fallback. A button held through setup must be released before use. The [packager](../scripts/build-app.mjs) embeds the font, license, image, CSS and script into a standalone file. It does not scan local cartridge directories.
 
 ## Hardware references
 
@@ -30,7 +30,7 @@ Nintendo of America supplied a two-volume [Super Nintendo development manual](ht
 
 ## Machine boundaries
 
-One headless [Snes](../src/snes.ts) instance owns all mutable machine state. Construction creates fresh memory and reads the reset vector. `reset()` reinitializes the CPU and device controls while preserving elapsed time, work RAM, cartridge RAM and PPU memories. `step()` returns the master ticks consumed by one instruction, one block-move byte, interrupt entry or a waiting cycle. `runUntil(predicate, limit)` tests after each step and raises an error on budget exhaustion. `setPad(1 | 2, mask)` changes a controller at the current machine time. Keep file handles, browser time, storage, rendering filters and host audio queues outside snapshots.
+One DOM-independent [Snes](../src/snes.ts) instance owns all mutable machine state. Construction creates fresh memory and reads the reset vector. `reset()` reinitializes the CPU and device controls while preserving elapsed time, work RAM, cartridge RAM and PPU memories. `step()` returns the master ticks consumed by one instruction, one block-move byte, interrupt entry or a waiting cycle. `runUntil(predicate, limit)` tests after each step and raises an error on budget exhaustion. `setPad(1 | 2, mask)` changes a controller at the current machine time. `runField()` advances to the first CPU step boundary after the field counter changes and returns the latest completed picture. It retains instruction and DMA overshoot. Frame buffers are reused. Copy the active rows before retaining a picture. Keep file handles, browser time, storage, rendering filters and host audio queues outside snapshots.
 
 ```text
                 Node tests or browser host
@@ -58,8 +58,10 @@ One headless [Snes](../src/snes.ts) instance owns all mutable machine state. Con
 | `dma.ts` | Shared channel registers, transfer phases, HDMA tables and arbitration | CPU waits while the beam and sound continue |
 | `ppu.ts`, `video.ts` | Memory ports, counters, fetch/latch state, layer priority, windows and pixel output | An HDMA write changes only the affected lines or pixels |
 | `spc700.ts`, `smp.ts`, `dsp.ts` | Sound instructions, boot overlay, audio RAM, ports, timers, voices and echo | An uploaded program answers and produces known samples |
+| `audio.ts` | Native PCM queue, sample rate conversion, worklet and test chime | Mute leaves DSP output and echo history unchanged |
 | `cpuIo.ts` (controllers) | Strobe, latched bits, serial shifts and automatic polling | Manual and automatic reads agree on held inputs |
-| `state.ts` | Bounded encoding and validation of complete machine state | Exact future replay, including pending work |
+| `playback.ts` | Host pacing, conversion from 15-bit pixels, presentation and measurements | Browser scaling leaves native pixels unchanged |
+| `state.ts` (planned) | Bounded encoding and validation of complete machine state | Exact future replay, including pending work |
 
 Combine small, related modules when they share one responsibility. Keep register masks and constants beside the device that owns them. Give the cartridge decoder hooks for reads, writes, clocks and IRQs. Keep board-specific behavior inside those hooks.
 
@@ -160,7 +162,7 @@ The second `npm run trace` program switches to native mode, enables automatic re
 | 316,946 | Four resynchronization ticks and a six-tick internal CPU cycle later, native NMI entry starts |
 | 317,340 | After acknowledgement and RTI, STP has executed. WRAM at `$7F:0000` holds `10 88 50 44` |
 
-**Scope.** A separate local check stepped each of 75 accepted images 30,000 times. All reached that bound and 27 read the sound-port range. Nine unsupported images remained excluded. Boot completion, gameplay and output fidelity are unverified. The browser still stops before game code. The sound clock is a phase accumulator only. The [PPU ports](../src/ppu.ts) cover memory access and beam latches. Active-display fetch conflicts, raster output, sound ports, PAL, physical power-up phase, exact DMA sampling and resumption, interrupt races, disturbed controller reads and board-specific glitches remain open for hardware comparison. The implementation uses a four-tick read and four-tick write split for DMA and the NTSC phase in [Anomie's timing notes](https://github.com/akatsuki105/snes-docs-ja/blob/main/others/anomie/timing.txt).
+**Scope.** A separate local check stepped each of 75 accepted images 30,000 times. All reached that bound and 27 read the sound-port range. Nine unsupported images remained excluded. That early test covered startup only. The browser still stopped before game code at this checkpoint. Milestone 3 connected the sound clock to the S-SMP. The [PPU ports](../src/ppu.ts) cover memory access and beam latches. Active-display fetch conflicts, raster output, PAL, physical power-up phase, exact DMA sampling and resumption, interrupt races, disturbed controller reads and board-specific glitches remain open for hardware comparison. The implementation uses a four-tick read and four-tick write split for DMA and the NTSC phase in [Anomie's timing notes](https://github.com/akatsuki105/snes-docs-ja/blob/main/others/anomie/timing.txt).
 
 ## Timing contract
 
@@ -197,18 +199,95 @@ Expect **34,077 complete SPC700 cycles** and phase **24,999**. With a zero-based
 
 **Pads.** Feed timestamped button changes into two standard controllers. Test strobe and shift reads at `$4016/$4017` alongside automatic reads enabled by `$4200`. Compare the busy bit at `$4212` and results at `$4218–$421F` before, during and after the transfer. [Controller reading](https://snes.nesdev.org/wiki/Controller_reading) describes the interval between VBlank start and automatic polling.
 
-**PPUs.** Keep 64 KiB VRAM, 544 bytes OAM and 512 bytes CGRAM behind [timed ports](https://snes.nesdev.org/wiki/PPU_registers). Model address remapping, read buffers, write pairs, blanking restrictions and distinct PPU bus latches. Trace fetches and register sampling before batching pixels. Allow changes within a scanline. Check [object evaluation](https://snes.nesdev.org/wiki/Sprites) at 32 versus 33 objects and 34 versus 35 eight-pixel slices. Verify priority, window masks, main/sub composition, color addition and subtraction, brightness and forced blank. Retain the native 15-bit result and per-line width before applying a browser filter.
+### Raster model
+
+[PPU ports](../src/ppu.ts) own 64 KiB of VRAM, 544 bytes of OAM and 512 bytes of CGRAM. CPU, DMA and HDMA writes use the same latches and address remapping. [Video](../src/video.ts) commits the preceding span before a display write. The timing model takes dot 22 as the first visible pixel and four master clocks per low-resolution pixel, following [Anomie’s timing notes](https://github.com/gilligan/snesdev/blob/master/docs/timing.txt). The end-of-line event finishes the remainder. VBlank publishes a complete buffer. Lines 1–224 or 1–239 map to output rows starting at zero.
+
+- [Nintendo Book I](https://archive.org/stream/SNESDevManual/book1_djvu.txt), chapter 2 and Appendix A, describes the graphics registers and screen modes. The [background tables](https://snes.nesdev.org/wiki/Backgrounds) give bit depths and the layer order used in each mode. Tile lookup includes quadrant selection, flips, 8- and 16-pixel tiles, palette selection and [offset-per-tile](https://snes.nesdev.org/wiki/Offset-per-tile) for modes 2, 4 and 6. The renderer reuses the decoded address of the current eight-pixel row within one span.
+- [Fullsnes](https://patrickjohnston.org/ASM/ROM%20data/snestek.htm) covers Mode 7 fixed-point products, screen overflow, direct color and the shared scroll and affine latches. The renderer handles rotation, scaling, signed centers, wrapping, transparent outside pixels, tile zero and EXTBG.
+- [Object evaluation](https://snes.nesdev.org/wiki/Sprites) selects up to 32 objects in rotated OAM order and fetches up to 34 eight-pixel slices in reverse order. Sprite overlap resolves before background priority. Range and time overflow latch even with OBJ display masked.
+- Window masks combine two inclusive ranges for backgrounds, objects and color. Main and sub screens resolve separately before fixed/subscreen addition, subtraction, halving, clipping, brightness and forced blank. The native picture contains BGR555 words with a stride of 512 and a width per line. High resolution and pseudo-hires interleave pixels. Interlace retains the other field. Browser conversion duplicates narrow pixels only when necessary to present a mixed-width picture.
+
+**Accuracy limits.** The renderer uses spans and a dot estimate for register effects. It does not track individual tile fetches, exact prior-line object evaluation times, active-display VRAM/OAM/CGRAM conflicts, Mode 7 multiplier activity during rendering, mid-block mosaic size transitions, all interlace and hires color-math quirks or analog video. Switching geometry mid-field is approximate. A physical PPU capture remains open.
 
 Use the [INIDISP hardware experiments](https://www.undisbeliever.net/snesdev/registers/inidisp.html) as a revision-sensitive case. Vary the timing of a forced-blank transition relative to HBlank and inspect the next line's object fetches. Record board and cartridge adapter settings. Do not generalize a revision-specific glitch to all machines.
 
 ## Sound and boot
 
-Use Book I §3 and Appendix D alongside [SPC700 startup](https://snes.nesdev.org/wiki/Booting_the_SPC700), [S-SMP](https://snes.nesdev.org/wiki/S-SMP) and [S-DSP register timing](https://snes.nesdev.org/wiki/S-DSP_registers). The cartridge DSP-1 and the console's S-DSP are separate devices.
+[Nintendo Book I §3 and Appendix D](https://archive.org/stream/SNESDevManual/book1_djvu.txt) describe the sound source, BRR format, DSP registers and shared memory. See also the [S-SMP](https://snes.nesdev.org/wiki/S-SMP), [SPC700 instruction set](https://snes.nesdev.org/wiki/SPC-700_instruction_set), [startup protocol](https://snes.nesdev.org/wiki/Booting_the_SPC700), [DSP register map](https://snes.nesdev.org/wiki/S-DSP_registers) and [Fullsnes](https://patrickjohnston.org/ASM/ROM%20data/snestek.htm) sections on BRR pitch, interpolation coefficients and DSP memory timing. The console S-DSP and optional cartridge DSP chips are separate devices.
 
-- Implement the SPC700 instruction set, timers and boot overlay. For the reference path, execute a locally supplied 64-byte IPL at `$FFC0–$FFFF`. Plan an independently written compatible startup path for standalone use. Keep any timing differences visible and test both paths. Exclude third-party firmware from distribution.
-- Model separate inbound and outbound latches for `$2140–$2143` ↔ `$F4–$F7`. Verify the ready pair `$AA/$BB`, transfer request `$CC`, byte acknowledgements and entry into uploaded code. Have that code transform two different inputs and return the results. Test port clearing and reads just before and after a write.
-- Schedule DSP register sampling, voice processing, [BRR decoding](https://snes.nesdev.org/wiki/BRR_samples), interpolation and echo RAM traffic within the sample period. Check key-on delay, loop/end flags, signed rounding, saturation, noise, envelopes and FIR history. Compare native stereo PCM before resampling or gain.
-- Let the browser consume audio through an AudioWorklet. Bound the queue, flush stale output on load or suspension and pace presentation without changing the ratio of device clocks. Track underflows separately from emulation faults.
+### Machine timing and startup
+
+- [Timing](../src/timing.ts) drives the [S-SMP](../src/smp.ts) with the rational phase above, including during refresh and DMA. Each sound cycle services the DSP, divider edges and one [SPC700](../src/spc700.ts) bus request. The CPU yields between reads, writes and internal cycles. DSP reads see physical 64 KiB audio RAM. The SPC700 can read a 64-byte overlay at `$FFC0–$FFFF` while writes still reach RAM.
+- CPU ports `$2140–$2143` mirror through `$217F` and exchange data with `$F4–$F7` through eight directional latches. `$F1` clears the input pairs independently. Timers 0 and 1 divide 8 kHz and timer 2 divides 64 kHz. A zero target divides by 256. Reading a four-bit count clears it.
+- The standalone build runs an original upload program on the SPC700. It announces `$AA` and `$BB` on cycles 2,641 and 2,642. The [generated 65C816 sender](../tests/sound-probe.mjs) issues `$CC`, checks each byte acknowledgement, uploads a jump and a second block crossing a 256-byte boundary, then starts the program at `$0200`. The uploaded loop XORs inputs `$11` and `$83` with `$5A`. `npm run sound` verifies the replies `$4B` and `$D9` after 218,394 master ticks, or 10,412 complete sound cycles.
+- Pass a local file with `npm run sound -- --ipl=local/boot.ipl` or supply `{ipl: bytes}` to `Snes`. The [overlay test](../tests/smp.test.mjs) runs a synthetic replacement, switches it out and checks the RAM underneath. No original IPL was supplied. The standalone sequence has its own instruction timings. Real IPL timing, sub-cycle port collisions, unusual TEST settings, power-on contents and exact timer phase still need hardware checks.
+
+### DSP and browser audio
+
+[The DSP](../src/dsp.ts) staggers eight voices across 32 clocks per output pair. Directory and BRR reads, pitch modulation, [Gaussian interpolation](https://snes.nesdev.org/wiki/BRR_samples), noise, [envelopes](https://snes.nesdev.org/wiki/DSP_envelopes), key events and output registers have separate phases. It processes echo through an eight-tap filter and writes left and right feedback on separate clocks. Reading sample bytes from the same RAM as the sound program makes echo overlap observable.
+
+[AudioOutput](../src/audio.ts) embeds its AudioWorklet as a data URL for offline use. The worklet reserves space for every outstanding 532-frame request. It holds up to 2,048 native stereo frames (64 ms), linearly resamples with a retained fractional phase and applies volume after emulation. Starvation fills the remaining output with silence and increments an underflow counter. Stopping, hiding the page, replacing a file or ejecting discards the node and its queue. The standby chime uses a private sound machine.
+
+[Playback](../src/playback.ts) advances whole fields on audio demand and retains surplus PCM between requests. A bounded presentation queue spreads batched updates over animation frames. If the browser blocks or lacks AudioWorklet, a master-tick deadline with bounded catch-up paces silent video. Mute changes only host gain. A manual pause survives a tab switch.
+
+### Milestone 3 checks
+
+| Check | Result |
+| --- | --- |
+| [SPC vectors](../scripts/spc-vectors.mjs) with [SingleStepTests revision 67d15f4](https://github.com/SingleStepTests/spc700/tree/67d15f492b2740964abd4efd1229e0ec9c342228) | 256,000 cases, 1,182,940 cycles and zero failures, including address, direction, specified data, internal waits, registers and memory |
+| [DSP fixtures](../tests/dsp.test.mjs) against the accurate SPC_DSP from [snes_spc 0.9.0](https://github.com/blarggs-audio-libraries/snes_spc/tree/ec8ee2bbe30451614c1d02a83f7af1c97d497d45) | All seven cases matched native PCM, RAM and DSP registers over 4,096 stereo frames each. Coverage includes dry, echo, eight voices, ADSR, noise and pitch modulation. |
+| [Queue and resampling](../tests/dsp.test.mjs) | 64, 256 and 512 frame chunks with different gains including mute preserved native dry and echo hashes. Checked 44.1 and 48 kHz output, wrap, overflow, flush and starvation. |
+| [Offline Chrome](../tests/preview.mjs) | Both builds measured active output, silence on mute, resumed audio, manual stop and natural completion. |
+
+To regenerate the DSP comparisons, initialize the reference with the RAM returned by `loopImage(options)`, load 128 zero registers, write the generated register bytes in ascending order, then run 131,072 clocks. SHA-256 covers interleaved signed 16-bit little-endian stereo before host gain, with a separate digest for RAM followed by all 128 registers. Tests keep only the expected digests. No reference implementation, game payload or external firmware is bundled.
+
+Local 180-field startup checks produced the first nonzero stereo pair in field 89 for Super Mario World, 170 for F-Zero and 150 for Chrono Trigger (zero-based). The last case exposed a missing [PPU signed product](https://snes.nesdev.org/wiki/PPU_registers) used to clear WRAM via DMA. The [regression](../tests/smp.test.mjs) covers that use during forced blank. These checks established audio activity. Subjective sound quality and comparison to physical console output remain open.
+
+## Milestone 4 results
+
+### Original scene and deterministic replay
+
+The [Mode 1 cartridge](../tests/scene.mjs) runs a 65C816 program from reset. It loads a striped background and two overlapping objects, masks a 16-pixel window and advances horizontal scroll in VBlank. HDMA writes $20 and $3F to $2132 at master ticks 358,488 and 423,960. The red component appears below the first 48 rows. The [raster tests](../tests/video.test.mjs) compare all 57,344 pixels for each of two scroll positions. Separate cases cover modes 0–7, interlace, overscan, window logic, color math, mosaic, offset columns, sprite limits and mid-line writes.
+
+Run `npm run replay` with Node 22 and Chrome. The [runner](../scripts/replay.mjs) executes the same field-indexed inputs in Node and a minified core in offline Chrome. Each field compares the master tick, stereo pair counts and separate 32-bit hashes of active 15-bit pixels including row widths, native signed samples and machine state. The state check traverses numeric and Boolean fields and arrays including CPU registers, WRAM, SRAM, PPU memory and latches, DMA, controllers, clocks, sound RAM and DSP history. It skips the immutable ROM and the two picture buffers. These hashes check reproducibility across environments. They do not implement snapshots or establish hardware fidelity.
+
+| Input | Fields compared, zero-based | Last tick | Last frame / PCM / state hashes | Result |
+| --- | --- | ---: | --- | --- |
+| Generated Mode 1 scene | 0–599 | 214,419,610 | 780041527 / 2009651173 / 2116945986 | 600 matches, intentionally silent |
+| Local Super Mario World | 2,100–2,699 | 964,888,212 | 1315732127 / 3382404971 / 3752152433 | 600 matches, 247,005 nonzero stereo pairs |
+
+For the second row run `npm run replay -- "roms/Super Mario World.smc"`. Both runtimes start from cold power. The first 2,100 fields navigate the menus and overworld before the measured window. The replay includes level entry, movement and jumps. Different cartridge revisions can change the recorded results.
+
+### Local gameplay
+
+| Cartridge | Observed sequence |
+| --- | --- |
+| Super Mario World | Selected a new file, reached the overworld, entered Yoshi’s Island 2, moved and jumped. In the scripted run, player coordinates changed from (72, 352) at field 2,390 to (122, 287) at 2,430 and (208, 352) at 2,500. The standalone Chrome page also reached gameplay with keyboard input and nonzero worklet output, then restarted on Reset. |
+| F-Zero | Selected Grand Prix, Blue Falcon and Knight League. The Mode 7 track scrolled as the car accelerated through the start at Mute City. |
+| Chrono Trigger | The HiROM game advanced from its title and battle-mode selection through character naming to the moving world scene. |
+| Street Fighter II – The World Warrior | Two separately scripted pad masks selected versus mode and controlled Ryu and Ken. Both attacked. Two rounds finished and the win-loss screen appeared. |
+
+The last three runs used the headless core. Browser tests also exercised simulated pads on both ports. No physical two-player session or listening test was performed. The four sequences establish specific checkpoints only.
+
+In a separate startup survey, 73 of 75 accepted images drew a nonuniform picture within 360 fields and 41 emitted a nonzero stereo pair. Final Fantasy 3 and Super Castlevania 4 showed pictures on longer runs. Extending the silent cases to 2,000 fields yielded 71 images with sound. Ms. Pac-Man and the local modified Super Mario All-Stars produced sound after input. The European Super Metroid and Donkey Kong Country 2 images displayed region checks under NTSC. The loader uses [country codes](https://snes.nesdev.org/wiki/ROM_header) for a PAL advisory. The nine unsupported boards in the [inspection](#milestone-1-inspection) remain excluded. No private cartridge, screenshot or sound recording is part of the tests.
+
+### Performance and pacing
+
+Measurements used Node 22.22.1 and headless Chrome 159.0.8154.58 on an AMD Ryzen 7 260 with Radeon 780M Graphics running Linux. The [benchmark](../scripts/bench.mjs) loads the standalone page offline, holds both pads neutral in Super Mario World and warms up for at least 120 fields. Execution measures the machine step loop. Presentation includes pixel conversion and canvas submission. The interval measures animation timestamps between displayed pictures. Percentiles and maxima use at most the last 600 observations per metric. Queue depth is native stereo frames remaining at the latest refill request. Underruns count worklet quanta starved of samples since startup.
+
+| Chrome run | Execution p50 / p95 / max, ms | Presentation p50 / p95, ms | Interval p50 / p95, ms | Queued | Underruns | Emulated minus elapsed |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Initial desktop, 10 s | 5.9 / 8.6 / 14.3 | 0.4 / 1.0 | 16.7 / 33.4 | 448 | 1,149 | −2,203.49 ms |
+| Reserved refills, 10 s | 5.9 / 8.5 / 11.7 | 0.4 / 0.9 | 16.7 / 33.4 | 1,435 | 0 | −6.10 ms |
+| Plus tile-row reuse and queued RGBA presentation, 10 s | 5.7 / 8.4 / 9.6 | 0.1 / 0.2 | 16.7 / 16.7 | 1,480 | 0 | +10.04 ms |
+| Final desktop, 600.062 s | 6.0 / 8.9 / 10.1 | 0.1 / 0.2 | 16.7 / 16.7 | 1,452 | 0 | −0.14 ms |
+| Pixel 7 viewport on desktop, 480.361 s | 5.8 / 6.8 / 9.2 | 0.1 / 0.2 | 16.7 / 16.8 | 1,515 | 0 | −1.70 ms |
+
+The initial limit of one outstanding request starved the worklet when the host processed several quanta at once. Reserving space for all requests in flight fixed that case. [Regression tests](../tests/worklet.test.mjs) simulate 1,024-sample callbacks at 44.1 and 48 kHz. Reusing an eight-pixel tile row and converting through a 32,768-entry RGBA table reduced presentation cost. In a separate Node run over the same 600 neutral fields after 120 warm-up fields, process CPU time averaged 6.39 ms per field before the renderer optimization and 6.29 ms after. The original and optimized cores matched on the 600 gameplay fields. Small CPU changes may reflect measurement noise.
+
+Run `npm run bench -- "roms/Super Mario World.smc" 600 desktop` to repeat the sustained test. The final run ended at field counter 36,183 including warm-up. Emulated time measured 600,061.76 ms against 600,061.90 ms of wall time. The difference at minute checkpoints ranged from −7.30 to +24.14 ms as the queue refilled. This measures pacing, not end-to-end audio latency. The desktop test completed after interrupted earlier attempts. The mobile row is the last complete checkpoint of an interrupted run on the desktop using the Pixel 7 profile. A ten-minute test on an actual phone is still required. Use `window.snesStats()` to sample time, counts, pending audio and costs on device.
+
 
 ## Verification and performance
 

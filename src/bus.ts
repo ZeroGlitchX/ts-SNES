@@ -1,3 +1,4 @@
+import { Smp, type SoundOptions } from "./smp.js";
 import type { Cartridge } from "./cartridge.js";
 import { Timing, type Edge } from "./timing.js";
 import { CpuIo } from "./cpuIo.js";
@@ -35,7 +36,8 @@ export class Trace {
 export class Bus {
     private readonly wram = new Uint8Array(128 * 1024);
     private wramAddress = 0;
-    readonly clock = new Timing(edge => this.edge(edge));
+    readonly smp: Smp;
+    readonly clock = new Timing(edge => this.edge(edge), cycles => this.smp.run(cycles));
     readonly io = new CpuIo(this.clock);
     readonly ppu = new Ppu(this.clock);
     readonly dma = new Dma(this);
@@ -43,7 +45,9 @@ export class Bus {
     irqSample = false;
     nmiSample = false;
 
-    constructor(readonly cartridge: Cartridge, readonly trace?: Trace) {}
+    constructor(readonly cartridge: Cartridge, readonly trace?: Trace, options?: SoundOptions) {
+        this.smp = new Smp(options);
+    }
 
     get ticks() { return this.clock.ticks; }
     get irqLine() { return this.io.irq; }
@@ -54,6 +58,7 @@ export class Bus {
         this.irqSample = this.nmiSample = false;
         this.wramAddress = this.residue = 0;
         this.io.reset();
+        this.smp.reset();
         this.ppu.reset();
         this.dma.reset();
     }
@@ -63,8 +68,12 @@ export class Bus {
         switch (kind) {
             case "init": this.dma.requestInit(); return;
             case "hdma": this.dma.requestLine(); return;
-            case "field": io.nmi = false; break;
-            case "vblank": break;
+            case "raster": this.ppu.finishLine(); return;
+            case "field":
+                if (!(this.ppu.registers[0] & 128)) this.ppu.video.overflow = 0;
+                io.nmi = false;
+                break;
+            case "vblank": this.ppu.vblank(); break;
             case "nmi-line":
                 io.nmi = true;
                 if (io.enable & 128) io.nmiPending = true;
@@ -97,6 +106,7 @@ export class Bus {
             if (addr >= 0x2100 && addr < 0x2140) {
                 return this.ppu.read(addr & 255, this.residue, peek, !!(this.io.port & 128));
             }
+            if ((addr & 0xffc0) === 0x2140) return this.smp.output[addr & 3];
             if (addr === 0x2180) {
                 const value = this.wram[this.wramAddress];
                 if (!peek) this.wramAddress = (this.wramAddress + 1) & 0x1ffff;
@@ -114,6 +124,10 @@ export class Bus {
         else if (!(bank & 64) && addr < 0x6000) {
             if (addr >= 0x2100 && addr < 0x2140) return this.ppu.write(addr & 255, value);
             if (addr >= 0x4300 && addr <= 0x437f) return this.dma.write(addr, value);
+            if ((addr & 0xffc0) === 0x2140) {
+                this.smp.input[addr & 3] = value;
+                return;
+            }
             switch (addr) {
                 case 0x2180:
                     this.wram[this.wramAddress] = value;

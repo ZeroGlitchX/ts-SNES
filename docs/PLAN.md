@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 2 complete, December 16, 2026.** The [console preview](../index.html) inspects a local cartridge through reset. The [Node trace](TECHNICAL.md#reset-probe) runs generated reset and interrupt programs. Gameplay testing starts later.
+**Status · Milestone 4 implemented, December 16, 2026.** The [console](../index.html) now runs local cartridges with native video and stereo sound. [Gameplay, replay and timing results](TECHNICAL.md#milestone-4-results) cover the four targets. A ten-minute run on a physical phone remains open.
 
 ## First playable target
 
@@ -39,24 +39,30 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 **Exit check** — Match the two-field clock total. Demonstrate a FastROM access changing duration while the low-bank mirror stays slow. Check a transfer over a bank boundary, an interrupt pending during DMA and a controller read around the busy interval. Record the first divergent tick on failure.
 
-**Verified** — The [CPU comparison and timing probes](TECHNICAL.md#milestone-2-results) passed. The two fields took 714,732 master ticks. A native-mode probe exercised DMA, NMI, both automatic controller results and RTI. The browser remains a cartridge preview.
+**Verified** — The [CPU comparison and timing probes](TECHNICAL.md#milestone-2-results) passed. The two fields took 714,732 master ticks. A native-mode probe exercised DMA, NMI, both automatic controller results and RTI. At this checkpoint the browser still stopped at reset.
 
 ### 3. Bring up the sound computer
 
-- [ ] Implement the S-SMP, SPC700, timers, 64 KiB of audio RAM and directional ports. Complete an upload and execute a changing challenge/response before relying on a game to boot.
-- [ ] Add eight S-DSP voices, BRR decoding, interpolation, envelope control, pitch modulation, noise, stereo mixing and echo. Check access order against shared audio RAM.
-- [ ] Run the sound clock independently. Route native samples through a bounded browser queue and resampler. Mute must leave the emulated audio processor running.
+- [x] Implement the S-SMP, SPC700, timers, 64 KiB of audio RAM and directional ports. Complete an upload and execute a changing challenge/response before relying on a game to boot.
+- [x] Add eight S-DSP voices, BRR decoding, interpolation, envelope control, pitch modulation, noise, stereo mixing and echo. Check access order against shared audio RAM.
+- [x] Run the sound clock independently. Route native samples through a bounded browser queue and resampler. Mute must leave the emulated audio processor running.
 
 **Exit check** — Pass the [clock accumulator](TECHNICAL.md#timing-contract) and [sound upload](TECHNICAL.md#sound-and-boot) checks. Compare native stereo samples for a generated looping sound with and without echo. Repeat with different host buffer sizes and audio muted.
 
+**Verified** — The [sound computer checks](TECHNICAL.md#sound-and-boot) passed the two-block upload and changing response, 256,000 instruction vectors and seven DSP comparisons. Both browser builds played the generated chime offline. Three local targets produced nonzero stereo samples in headless runs. Hardware capture and a comparison with an original IPL remain open.
+
 ### 4. Render and play
 
-- [ ] First render an original Mode 1 scene with a scrolling tile layer, overlapping objects, a window and an HDMA color change. Compare native pixels and line events before browser filtering.
-- [ ] Add Mode 7 transforms, windows, priority, color math and timed writes. Complete modes 0–7, mosaic, offset-per-tile, high resolution, overscan and interlace in independently reported tests.
-- [ ] Wire the same machine into the browser. Run the first playable sequence, an F-Zero race start, a HiROM scene change and a two-pad round in Street Fighter II. Check pause, resume, reset, tab suspension and eject.
-- [ ] Measure execution and presentation separately. Record CPU time, frame-time percentiles, queued audio and underruns for the same input before and after optimizations.
+- [x] First render an original Mode 1 scene with a scrolling tile layer, overlapping objects, a window and an HDMA color change. Compare native pixels and line events before browser filtering.
+- [x] Add Mode 7 transforms, windows, priority, color math and timed writes. Complete modes 0–7, mosaic, offset-per-tile, high resolution, overscan and interlace in independently reported tests.
+- [x] Wire the same machine into the browser. Run the first playable sequence, an F-Zero race start, a HiROM scene change and a two-pad round in Street Fighter II. Check pause, resume, reset, tab suspension and eject.
+- [x] Measure execution and presentation separately. Record CPU time, frame-time percentiles, queued audio and underruns for the same input before and after optimizations.
 
 **Exit check** — Verify the first playable sequence with movement and sound. Repeat 600 recorded fields in Node and the browser with identical native frame, sample and state hashes. Check ten minutes of foreground playback for drift and underruns on a named desktop and phone. List missing effects or speed shortfalls explicitly.
+
+**Verified** — The [Mode 1 probe](../tests/scene.mjs) and [raster tests](../tests/video.test.mjs) passed. The four local sequences reached gameplay or a scene change. Node and Chrome matched both 600-field replays. See the [timing and compatibility notes](TECHNICAL.md#milestone-4-results) for the worklet fix and the limits of mobile testing.
+
+- [ ] Repeat sustained foreground playback on a physical phone and record the model, browser, field count, queue and underruns.
 
 ### 5. Protect progress and prepare an offline build
 

@@ -1,3 +1,5 @@
+import { Playback } from "./playback.js";
+import { AudioOutput, chime } from "./audio.js";
 import { CartridgeError, maxImageBytes } from "./cartridge.js";
 import { Session } from "./snes.js";
 import { element, load, save } from "./dom.js";
@@ -6,7 +8,12 @@ import { setupInput } from "./input.js";
 const screen = document.querySelector(".screen")!;
 const canvas = document.querySelector("canvas")!;
 const art = element<HTMLImageElement>("art");
+const standby = canvas.getAttribute("aria-label")!;
 function drawStandby() {
+    if (document.body.dataset.state === "selected") return;
+    canvas.width = 256;
+    canvas.height = 224;
+    canvas.setAttribute("aria-label", standby);
     const context = canvas.getContext("2d")!;
     context.imageSmoothingQuality = "high";
     context.drawImage(art, 0, 0, canvas.width, canvas.height);
@@ -38,11 +45,33 @@ for (const button of modes) {
     button.onclick = () => { setMode(mode); save("display", mode); };
 }
 
+const error = element("error");
 const volume = element<HTMLInputElement>("volume");
 const mute = element("mute");
+const soundTest = element<HTMLButtonElement>("sound-test");
+function testLabel(playing: boolean) {
+    soundTest.textContent = playing ? "Stop" : "Test";
+    soundTest.title = playing ? "Stop sound test" : "Test sound";
+    soundTest.setAttribute("aria-label", soundTest.title);
+}
+const audio = new AudioOutput(message => {
+    testLabel(false);
+    if (message) {
+        error.textContent = message;
+        error.hidden = false;
+    }
+});
+window.addEventListener("pointerdown", () => audio.unlock());
+window.addEventListener("keydown", () => audio.unlock());
+soundTest.onclick = () => {
+    if (audio.active) return audio.stop();
+    testLabel(true);
+    void audio.play(chime());
+};
 let muted = load("mute") === "true";
 volume.value = load("volume") || "50";
 function audioControls() {
+    audio.gain = muted ? 0 : Number(volume.value) / 100;
     const level = volume.value + "%";
     volume.style.setProperty("--level", level);
     element("volume-level").textContent = level;
@@ -62,28 +91,72 @@ mute.onclick = () => {
 };
 audioControls();
 
-// Build and reset a candidate without executing game code. The existing
-// selection stays usable until the new file has passed all cartridge checks.
+// Keep the current machine running until a replacement passes cartridge checks.
 const session = new Session();
 const padMasks = new Uint16Array(2);
 const fileInput = element<HTMLInputElement>("rom-file");
 const eject = element("eject");
-const error = element("error");
 const advisory = element("advisory");
 const metadata = element("metadata");
 const title = element("info-title");
+
+const pause = element<HTMLButtonElement>("pause-btn");
+const reset = element<HTMLButtonElement>("reset-btn");
+const playback = new Playback(canvas, audio);
+Object.defineProperty(window, "snesStats", {value: () => playback.stats(session.machine)});
+let paused = false;
+let hidden = document.hidden;
+
+function syncPlayback() {
+    const machine = session.machine;
+    playback.stop();
+    pause.disabled = reset.disabled = !machine;
+    soundTest.disabled = !!machine;
+    element("open-screen").hidden = !!machine;
+    const stopped = paused || hidden;
+    pause.querySelector("span")!.textContent = paused ? "Resume" : "Pause";
+    pause.querySelector("path")!.setAttribute("d", paused ? "M7 5l11 7-11 7z" : "M8 5v14M16 5v14");
+    element("info-status").textContent = !machine ? "Idle" : stopped ? "Paused" : "Playing";
+    if (!machine) return;
+    canvas.setAttribute("aria-label", (stopped ? "Paused " : "Playing ") + title.textContent);
+    if (stopped) return;
+    machine.setPad(1, padMasks[0]);
+    machine.setPad(2, padMasks[1]);
+    playback.start(machine);
+}
+
+pause.onclick = () => {
+    paused = !paused;
+    syncPlayback();
+    if (!paused) pause.blur();
+};
+reset.onclick = () => {
+    session.machine?.reset();
+    paused = false;
+    syncPlayback();
+    reset.blur();
+};
+function visibility(value: boolean) {
+    if (hidden === value) return;
+    hidden = value;
+    syncPlayback();
+}
+document.addEventListener("visibilitychange", () => visibility(document.hidden));
+window.addEventListener("pagehide", () => visibility(true));
+window.addEventListener("pageshow", () => visibility(document.hidden));
 
 async function choose(file?: File) {
     error.hidden = true;
     if (!file) {
         session.eject();
+        playback.clearStats();
+        paused = false;
+        syncPlayback();
         document.body.dataset.state = "idle";
         title.textContent = "No ROM loaded";
         title.title = metadata.title = "";
         metadata.textContent = "Drop a .sfc or .smc file";
-        element("info-status").textContent = "Idle";
-        element("prompt").textContent = "Insert cartridge";
-        element("hint").textContent = "Click or drop a .sfc or .smc file";
+        drawStandby();
         eject.hidden = advisory.hidden = true;
         return;
     }
@@ -96,21 +169,23 @@ async function choose(file?: File) {
             }
             if (file.size > maxImageBytes) throw new CartridgeError("Cartridge exceeds 8 MiB and the optional copier header.");
             return new Uint8Array(await file.arrayBuffer());
-        });
+        }, {sample: playback.sample});
         if (!machine) return;
-        machine.setPad(1, padMasks[0]);
-        machine.setPad(2, padMasks[1]);
+        playback.clearStats();
         const { header, romSize, identity } = machine.cartridge;
-        const vector = machine.cpu.pc.toString(16).toUpperCase().padStart(4, "0");
         document.body.dataset.state = "selected";
         title.title = title.textContent = file.name;
         metadata.textContent = header.mapping + " · " + romSize / 1024 + " KiB";
         metadata.title = header.title + " · " + header.speed + " · SHA-256 " + identity;
-        element("info-status").textContent = "Preview";
-        element("prompt").textContent = "Cartridge selected";
-        element("hint").textContent = "Preview only · Reset vector $00:" + vector;
-        advisory.textContent = header.warnings.join(" · ");
-        advisory.hidden = !header.warnings.length;
+        element("load-rom").blur();
+        paused = false;
+        syncPlayback();
+        const warnings = [...header.warnings];
+        if ((header.region >= 2 && header.region <= 12) || header.region === 17) {
+            warnings.push("This cartridge may require PAL timing. The current console runs in NTSC mode.");
+        }
+        advisory.textContent = warnings.join(" · ");
+        advisory.hidden = !warnings.length;
     } catch (reason) {
         eject.hidden = !session.machine;
         error.textContent = reason instanceof CartridgeError ? reason.message : "Unable to read this cartridge.";

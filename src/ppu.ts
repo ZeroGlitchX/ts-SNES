@@ -1,11 +1,13 @@
+import { Video } from "./video.js";
 import type { Timing } from "./timing.js";
 
-// Memory ports shared by the CPU, DMA and HDMA. Raster fetches come later.
+// Memory ports shared by the CPU, DMA and HDMA.
 export class Ppu {
     readonly vram = new Uint16Array(32768);
     readonly cgram = new Uint16Array(256);
     readonly oam = new Uint8Array(544);
     readonly registers = new Uint8Array(0x34);
+    readonly video: Video;
     private vm = 0;
     private buffer = 0;
     private cg = 0;
@@ -20,11 +22,28 @@ export class Ppu {
     private ppu1 = 0;
     private ppu2 = 0;
 
-    constructor(private readonly clock: Timing) { this.reset(); }
+    constructor(private readonly clock: Timing) {
+        this.video = new Video(clock, this.registers, this.vram, this.oam, this.cgram);
+        this.reset();
+    }
+
+    private get firstObject() { return this.registers[3] & 128 ? (this.oa >> 2) & 127 : 0; }
+
+    finishLine() { this.video.render(256, this.firstObject); }
+
+    vblank() {
+        this.video.publish();
+        if (!(this.registers[0] & 128)) this.reloadOam();
+    }
+
+    private reloadOam() {
+        this.oa = (this.registers[2] << 1) | ((this.registers[3] & 1) << 9);
+    }
 
     reset() {
         this.registers.fill(0);
         this.registers[0] = 128;
+        this.video.reset();
         this.vm = this.buffer = this.cg = this.cgLatch = this.oa = this.oaLatch = 0;
         this.h = this.v = this.ppu1 = this.ppu2 = 0;
         this.latched = this.highH = this.highV = false;
@@ -59,9 +78,14 @@ export class Ppu {
     write(port: number, value: number) {
         if (port >= 0x34) return;
         const r = this.registers;
+        if (port <= 0x14 || port >= 0x1a) {
+            this.video.render((this.clock.h - 88) >> 2, this.firstObject);
+            this.video.write(port, value);
+        }
+        if (!port && r[0] & 128 && this.clock.line === this.clock.blankLine) this.reloadOam();
         r[port] = value;
         switch (port) {
-            case 0x02: case 0x03: this.oa = (r[2] << 1) | ((r[3] & 1) << 9); break;
+            case 0x02: case 0x03: this.reloadOam(); break;
             case 0x04:
                 if (!(this.oa & 1)) this.oaLatch = value;
                 if (this.blank) {
@@ -102,6 +126,12 @@ export class Ppu {
     read(port: number, mdr: number, peek: boolean, latchEnabled: boolean): number {
         let value: number;
         switch (port) {
+            case 0x34: case 0x35: case 0x36: {
+                // Also a general-purpose signed multiplier during forced blank.
+                const product = this.video.factor * (this.registers[0x1c] << 24 >> 24);
+                value = (product >> (8 * (port - 0x34))) & 255;
+                break;
+            }
             case 0x37:
                 if (!peek && latchEnabled) this.latch();
                 return mdr;
@@ -126,7 +156,7 @@ export class Ppu {
                 value = this.highV ? (this.ppu2 & 254) | (this.v >>> 8) : this.v & 255;
                 if (!peek) this.highV = !this.highV;
                 break;
-            case 0x3e: value = (this.ppu1 & 16) | 1; break;
+            case 0x3e: value = this.video.overflow | (this.ppu1 & 16) | 1; break;
             case 0x3f:
                 value = (this.clock.field << 7) | ((!latchEnabled || this.latched) ? 64 : 0) | (this.ppu2 & 32) | 3;
                 if (!peek) {

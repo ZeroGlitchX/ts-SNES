@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#e7e8eb">
-    <title>ts-SNES · Super Famicom · Console preview</title>
+    <title>ts-SNES · Super Famicom</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='6' r='6' fill='%232261d4'/%3E%3Ccircle cx='26' cy='16' r='6' fill='%23e63028'/%3E%3Ccircle cx='16' cy='26' r='6' fill='%23ffba00'/%3E%3Ccircle cx='6' cy='16' r='6' fill='%23039857'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="styles.css">
     <script defer src="dist/app.js"></script>
@@ -12,7 +12,7 @@
 <body>
     <main class="station">
         <div class="case">
-            <section class="handheld" aria-label="Super Famicom console preview">
+            <section class="handheld" aria-label="Super Famicom console">
                 <div class="housing" aria-hidden="true">
                     <span class="power">Power</span>
                     <div class="vents"></div>
@@ -108,6 +108,7 @@
                     <label for="volume">Volume</label>
                     <input type="range" id="volume" min="0" max="100" value="50">
                     <output id="volume-level" for="volume">50%</output>
+                    <button id="sound-test" type="button" aria-label="Test sound" title="Test sound">Test</button>
                 </div>
                 <div class="row">
                     <h2 id="display-label">
@@ -126,8 +127,8 @@
                         State
                     </label>
                     <select id="save-slot" aria-label="Save slot" disabled><option>Slot 1</option></select>
-                    <button id="save-state" title="Save states require a running game" disabled>Save</button>
-                    <button id="load-state" title="Loading a state requires a running game" disabled>Load</button>
+                    <button id="save-state" title="Save states are in development" disabled>Save</button>
+                    <button id="load-state" title="Save states are in development" disabled>Load</button>
                 </div>
                 <div class="row">
                     <h2>
@@ -159,7 +160,7 @@
     <dialog id="help" aria-labelledby="help-title">
         <div class="eyebrow"><i aria-hidden="true"></i>ts-SNES</div>
         <h2 id="help-title">Controls</h2>
-        <p>This preview lets you try the controls and select a local cartridge. Games, sound and saves are still in development.</p>
+        <p>Load a local .sfc or .smc file to play. Switching tabs pauses playback. Before loading a game, choose <strong>Test</strong> beside Volume to check the sound. Saves are temporary and disappear when you eject, replace or close a game.</p>
         <p>Use the arrow keys or slide your thumb around the D-pad. Hold several buttons at once to try a combination.</p>
         <dl id="key-guide"></dl>
         <p>Connect up to two gamepads and press a button on each. Choose <strong>Set up</strong> to assign players or change the layout. The console shows Player 1 input.</p>

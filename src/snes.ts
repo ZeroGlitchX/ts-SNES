@@ -1,8 +1,9 @@
+import type { SoundOptions } from "./smp.js";
 import { Bus, type Trace } from "./bus.js";
 import { Cartridge, type Mapping } from "./cartridge.js";
 import { Cpu } from "./cpu.js";
 
-export interface MachineOptions {
+export interface MachineOptions extends SoundOptions {
     mapping?: Mapping;
     trace?: Trace;
 }
@@ -14,7 +15,7 @@ export class Snes {
 
     constructor(image: Uint8Array, options: MachineOptions = {}) {
         this.cartridge = new Cartridge(image, options.mapping);
-        this.bus = new Bus(this.cartridge, options.trace);
+        this.bus = new Bus(this.cartridge, options.trace, options);
         this.cpu = new Cpu(this.bus);
     }
 
@@ -22,6 +23,12 @@ export class Snes {
     setPad(port: 1 | 2, mask: number) { this.bus.io.pads.set(port, mask); }
 
     step() { return this.cpu.step(); }
+
+    runField() {
+        const clock = this.bus.clock, field = clock.fields;
+        do this.cpu.step(); while (clock.fields === field);
+        return this.bus.ppu.video.frame;
+    }
 
     runUntil(stop: (machine: Snes) => boolean, limit: number): number {
         if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError("Invalid instruction limit");

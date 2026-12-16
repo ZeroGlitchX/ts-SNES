@@ -1,4 +1,4 @@
-export type Edge = "init" | "hdma" | "vblank" | "nmi-line" | "irq-line" | "joy" | "field";
+export type Edge = "init" | "hdma" | "raster" | "vblank" | "nmi-line" | "irq-line" | "joy" | "field";
 
 // NTSC, separate chips, CPU revision 2. Master time never stops for bus stalls.
 // All deadlines are absolute. Events at a tick precede the bus sample at that tick.
@@ -24,7 +24,7 @@ export class Timing {
     private vtime = 511;
     private previousLength = 1364;
 
-    constructor(private readonly edge: (event: Edge) => void) {}
+    constructor(private readonly edge: (event: Edge) => void, private readonly sound?: (cycles: number) => void) {}
 
     get h() { return this.ticks - this.lineStart; }
     get dot() {
@@ -60,6 +60,9 @@ export class Timing {
     nextJoy(delay: number) { this.joy = this.ticks + delay; }
 
     private newLine() {
+        // Display writes have already committed pixels up to their dot.
+        // Finish any untouched span before the vertical counter changes.
+        if (this.line && !this.vblank) this.edge("raster");
         this.previousLength = this.lineEnd - this.lineStart;
         this.lineStart = this.ticks;
         if (++this.line >= this.lines) {
@@ -95,6 +98,7 @@ export class Timing {
             this.soundCycles += cycles;
             this.soundPhase = phase - cycles * 118125;
             this.ticks = next;
+            if (cycles) this.sound?.(cycles);
             if (next === this.lineEnd) this.newLine();
             if (next === this.init) { this.init = Infinity; this.edge("init"); }
             if (next === this.hdma) { this.hdma = Infinity; this.edge("hdma"); }

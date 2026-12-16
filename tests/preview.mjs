@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { pathToFileURL } from "node:url";
+import { scene } from "./scene.mjs";
 import { probe } from "./probe.mjs";
 import { mkdir } from "node:fs/promises";
 
@@ -20,6 +21,20 @@ async function check(path, standalone) {
     await page.context().setOffline(true);
     await page.addInitScript(() => {
         window.pads = [];
+        // Observe actual worklet output while Chrome is offline.
+        const connect = AudioWorkletNode.prototype.connect;
+        AudioWorkletNode.prototype.connect = function (destination) {
+            const meter = window.meter = this.context.createAnalyser();
+            meter.fftSize = 512;
+            connect.call(this, meter);
+            return meter.connect(destination);
+        };
+        window.signal = () => {
+            if (!window.meter || window.meter.context.state !== "running") return false;
+            const samples = new Float32Array(window.meter.fftSize);
+            window.meter.getFloatTimeDomainData(samples);
+            return samples.some(value => Math.abs(value) > 0.0001);
+        };
         Object.defineProperty(navigator, "getGamepads", {value: () => window.pads});
     });
     await page.goto(pathToFileURL(path).href);
@@ -98,6 +113,19 @@ async function check(path, standalone) {
     assert.equal(await by(".screen").getAttribute("data-display"), "smooth");
     await click("[data-mode=crt]");
     await click("#theme-toggle");
+    await click("#sound-test");
+    await page.waitForFunction(() => window.signal() || !document.querySelector("#error").hidden, null, {timeout:3000});
+    assert.equal(await by("#error").innerText(), "");
+    await click("#mute");
+    await page.waitForFunction(() => !window.signal() && window.meter.context.state === "running", null, {timeout:1000});
+    await click("#mute");
+    await page.waitForFunction(() => window.signal(), null, {timeout:1000});
+    await click("#sound-test");
+    await page.waitForFunction(() => window.meter.context.state === "closed");
+    await click("#sound-test");
+    await page.waitForFunction(() => window.signal());
+    await has("#sound-test:text-is('Test')");
+    await has("#error",false);
     await by("#volume").focus();
     await page.keyboard.press("ArrowRight");
     await click("#mute");
@@ -107,17 +135,57 @@ async function check(path, standalone) {
     assert.equal(await by(".screen").getAttribute("data-display"), "crt");
     assert.equal(await by("html").getAttribute("data-theme"), "dark");
     const select = (name, buffer) => page.setInputFiles("#rom-file", {name, mimeType:"application/octet-stream", buffer});
-    await select("Demo.SmC", probe("LoROM", {prefix:true}));
+    await click("#mute");
+    const picker = page.waitForEvent("filechooser");
+    await click("#load-rom");
+    await (await picker).setFiles({name:"Demo.SmC", mimeType:"application/octet-stream", buffer:scene()});
     await has("#info-title:text-is('Demo.SmC')");
     assert.equal(await by("#metadata").innerText(),"LoROM · 64 KiB");
-    assert.match(await by("#hint").innerText(),/Preview only .*00:8000/);
-    assert.equal(await by(".transport button:disabled, .state > :disabled").count(), 5);
+    await has("#info-status:text-is('Playing')");
+    await has("#open-screen", false);
+    assert.equal(await by(".transport button:disabled, .state > :disabled").count(), 3);
+    const stats = () => page.evaluate(() => window.snesStats());
+    await page.waitForFunction(() => window.snesStats().fields > 6 && window.snesStats().audio);
+    if (standalone) {
+        const colors = await page.evaluate(() => {
+            const ctx = document.querySelector("canvas").getContext("2d");
+            return [[24,47],[24,48],[44,64],[50,64]].map(([x,y]) => [...ctx.getImageData(x,y,1,1).data]);
+        });
+        assert.deepEqual(colors, [[0,0,255,255],[255,0,255,255],[255,0,0,255],[255,255,255,255]]);
+    }
+    await click("#pause-btn");
+    await has("#info-status:text-is('Paused')");
+    const frozen = await stats();
+    assert.equal(frozen.audio, false);
+    const hide = hidden => page.evaluate(value => {
+        Object.defineProperty(document, "hidden", {configurable:true, value});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+    await hide(true);
+    await hide(false);
+    await page.waitForTimeout(100);
+    assert.equal((await stats()).ticks, frozen.ticks);
+    await click("#pause-btn");
+    await page.waitForFunction(n => window.snesStats().fields > n+2, frozen.fields);
+    await hide(true);
+    const suspended = await stats();
+    await page.waitForTimeout(100);
+    assert.equal((await stats()).ticks, suspended.ticks);
+    assert.equal(suspended.audio, false);
+    await hide(false);
+    await page.waitForFunction(n => window.snesStats().fields > n+2 && window.snesStats().audio, suspended.fields);
+    await page.evaluate(() => { window.oldMeter = window.meter; });
+    await click("#reset-btn");
+    await page.waitForFunction(() => window.oldMeter.context.state === "closed" &&
+        window.meter !== window.oldMeter && window.snesStats().audio);
+    const beforeBad = await stats();
     for (const bad of [Buffer.alloc(0), Buffer.alloc(65536), probe("LoROM", {chipset:0x13})]) {
         await select("bad.sfc",bad);
         await has("#error");
         assert.equal(await by("#info-title").innerText(),"Demo.SmC");
     }
     assert.match(await by("#error").textContent(), /Super FX/);
+    await page.waitForFunction(n => window.snesStats().fields > n && window.snesStats().audio, beforeBad.fields);
     await page.evaluate(bytes => {
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(new File([new Uint8Array(bytes)], "Test.SFC"));
@@ -126,6 +194,11 @@ async function check(path, standalone) {
     await has("#info-title:text-is('Test.SFC')");
     assert.equal(await by("#metadata").innerText(),"HiROM · 64 KiB");
     await has("#error",false);
+    const european = probe();
+    european[0x7fc0+25] = 2;
+    await select("Regional.sfc", european);
+    await has("#advisory");
+    assert.match(await by("#advisory").innerText(), /PAL timing.*NTSC/);
     // Hold one file open until after Eject. Its late result must be ignored.
     await page.evaluate(() => {
         const read = File.prototype.arrayBuffer;
@@ -143,9 +216,18 @@ async function check(path, standalone) {
         await new Promise(resolve => requestAnimationFrame(resolve));
     });
     assert.equal(await by("#info-title").innerText(),"No ROM loaded");
+    await has("#open-screen");
+    assert.equal((await stats()).audio, false);
+    assert.equal((await stats()).fields, 0);
     await checkGamepads(page, click, has);
+    // The silent scheduler must continue even when AudioContext is absent.
+    await page.evaluate(() => { window.AudioContext = undefined; });
+    await select("Silent.sfc", scene());
+    await page.waitForFunction(() => window.snesStats().fields >= 5);
+    assert.equal((await stats()).audio, false);
+    await click("#eject");
     await page.close();
-    console.log(path + " passed layout, controls, simulated pads, settings and file checks.");
+    console.log(path + " passed layout, controls, simulated pads, sound, rendering, transport, tab suspension and file checks.");
 }
 
 async function checkGamepads(page, click, has) {
