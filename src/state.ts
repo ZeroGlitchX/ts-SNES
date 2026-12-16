@@ -1,14 +1,17 @@
 import { hash } from "fast-sha256";
 import { Snes } from "./snes.js";
 
-// Format 1. No property names, object graphs, ROM, boot firmware, host queues
+// No property names, object graphs, ROM, boot firmware, host queues
 // or callbacks come from the file. All lengths follow from the current board.
-const version = 1, header = 84, digest = 32;
+const header = 84, digest = 32;
 const byteOrder = new Uint8Array(new Uint16Array([1]).buffer)[0];
 type Kind = "slot" | "battery";
 
 function envelope(machine: Snes, kind: Kind, length: number, input?: Uint8Array) {
     const cart = machine.cartridge, clock = machine.bus.clock;
+    // Only boards with the new DSP-1 payload use format 2. All battery
+    // records and existing base-console slots retain their format 1 bytes.
+    const version = kind === "slot" && cart.dsp1 ? 2 : 1;
     const size = header + length + digest;
     const bytes = input ?? new Uint8Array(size);
     if (!(bytes instanceof Uint8Array) || bytes.length !== size) throw new Error("Incorrect save size");
@@ -92,6 +95,7 @@ function layout(machine: Snes) {
     for (const v of dsp["voices"]) {
         device(v,"history cursor position offset address first header hidden stage level delay pointer adsr source pitch output envx ended");
     }
+    cartridge.dsp1?.state(device);
     const length = fields.length * 8 + arrays.reduce((n,a) => n + a.byteLength, cartridge.ramSize);
     return {fields, arrays, length};
 }
@@ -146,6 +150,7 @@ export function loadState(current: Snes, bytes: Uint8Array): Snes {
             throw new Error("Invalid picture geometry");
         }
     }
+    candidate.cartridge.dsp1?.validate();
     smp.cpu.resumeInstruction();
     return candidate;
 }

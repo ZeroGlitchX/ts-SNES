@@ -1,6 +1,6 @@
 # ts-SNES · Super Nintendo Entertainment System / Super Famicom
 
-**Milestone 5 · Saves and regional timing.** Play local LoROM and HiROM cartridges with stereo sound, two controllers and the Super Famicom handheld layout. The emulator selects NTSC-U, NTSC-J or PAL timing from the cartridge and supports battery saves and nine save states per game. See the [compatibility checks](docs/TECHNICAL.md#milestone-5-results).
+**Milestone 6 · DSP-1 cartridges.** Play local LoROM and HiROM cartridges, including DSP-1 boards, with stereo sound, two controllers and the Super Famicom handheld layout. The emulator selects NTSC-U, NTSC-J or PAL timing from the cartridge and supports battery saves and nine save states per game. Local checks reached the first Pilotwings flying lesson and a Super Mario Kart race. See the [DSP-1 results and limits](docs/TECHNICAL.md#milestone-6-results).
 
 ![Super Famicom-inspired handheld with a Mount Fuji sunset and the companion panel](docs/console.png)
 
@@ -21,7 +21,7 @@ Choose **Load ROM**, click the screen or drop a local `.sfc` or `.smc` file to s
 
 Choose **Test** beside Volume before loading a cartridge to hear the DSP chime. Mute leaves emulation running. AudioWorklet needs a supported browser and a secure context. Try the standalone file, localhost or HTTPS. If sound is unavailable, video continues on the browser clock.
 
-The console warns about checksum discrepancies. A bad or modified cartridge header can select the wrong region. Ambiguous layouts and unsupported boards report an error. There is no support yet for expansion chips such as Super FX, SA-1, Cx4 or cartridge DSPs.
+The console warns about checksum discrepancies. A bad or modified cartridge header can select the wrong region. Ambiguous layouts and unsupported boards report an error. The information panel identifies DSP-1 boards automatically. The emulator handles DSP-1 commands without an external firmware file. DSP-2 through DSP-4, Super FX, SA-1, Cx4 and ExHiROM remain unsupported.
 
 ## Save and resume
 
@@ -75,11 +75,11 @@ Theme, Pixel/Smooth/CRT, volume, mute and gamepad preferences use browser storag
 
 - The [standby master](assets/standby.png) stays at its original resolution. Both pages use a [256 × 224 lossless copy](assets/standby.webp). After changing the master, run `npm run build:art` with Chrome installed, then `npm run build`. Normal builds use the checked-in copy.
 - `npm run typecheck` checks the browser app, then checks the core and gamepad mappings again without DOM types.
-- `npm test` builds both pages and runs the generated cartridge, bus, CPU, raster, sound, worklet, regional timing, save restoration and gamepad tests without any local game files.
+- `npm test` builds both pages and runs the generated cartridge, bus, CPU, raster, sound, DSP-1, worklet, regional timing, save restoration and gamepad tests without any local game files.
 - `npm run vectors -- /path/to/65816/v1` optionally checks CPU state and bus cycles against a separate local copy of [SingleStepTests/65816](https://github.com/SingleStepTests/65816). Keep the 512 JSON files outside the project.
 - `npm run vectors:spc -- /path/to/spc700/v1` checks all 256 sound CPU opcodes against an external [SPC700 test corpus](https://github.com/SingleStepTests/spc700).
 - `npm run test:browser` uses an installed Google Chrome to check both pages offline with simulated controls, measured AudioWorklet output and save checks including blocked storage. Set `SCREENSHOTS` to an output directory to record layouts.
-- `npm run replay` compares 600 fields of native video, audio and machine state in Node and offline Chrome using a generated Mode 1 scene. Pass `-- "roms/Super Mario World.smc"` to exercise the local level-entry sequence.
+- `npm run replay` compares 600 fields of native video, audio and machine state in Node and offline Chrome using a generated Mode 1 scene. Pass `-- "roms/Super Mario World.smc"` to exercise the local level-entry sequence. The DSP-1 sequences use `npm run replay -- "roms/Pilotwings.smc" pilotwings` and `npm run replay -- "roms/Super Mario Kart.smc" kart`.
 - `npm run bench -- "roms/example.sfc" 600 desktop` measures ten minutes in offline Chrome. Use `mobile` for a Pixel 7 viewport simulation on the same computer. Read `window.snesStats()` in the browser console for timing and audio queue statistics.
 
 See the [implementation plan](docs/PLAN.md), [technical design](docs/TECHNICAL.md) and [hardware references](docs/TECHNICAL.md#hardware-references) for the next milestones.

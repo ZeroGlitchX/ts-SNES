@@ -10,15 +10,16 @@ export const program = Uint8Array.of(
     0x80, 0xfe                    // BRA self
 );
 
-export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1 } = {}) {
+export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1, mapByte, maker } = {}) {
     const offset = { LoROM: 0x7fc0, HiROM: 0xffc0, ExHiROM: 0x40ffc0 }[mapping];
     const h = new DataView(bytes.buffer, bytes.byteOffset + offset, 64);
     bytes.set(Buffer.from("TS-SNES RESET PROBE".padEnd(21)), offset);
-    h.setUint8(21, { LoROM: 0x20, HiROM: 0x21, ExHiROM: 0x35 }[mapping]);
+    h.setUint8(21, mapByte ?? { LoROM: 0x20, HiROM: 0x21, ExHiROM: 0x35 }[mapping]);
     h.setUint8(22, chipset);
     h.setUint8(23, Math.ceil(Math.log2(bytes.length)) - 10);
     h.setUint8(24, ramCode);
     h.setUint8(25, region);
+    if (maker !== undefined) h.setUint8(26, maker);
     h.setUint16(28, 0xffff, true);
     h.setUint16(30, 0, true);
     h.setUint16(60, vector, true);
@@ -81,5 +82,22 @@ export function batteryProbe(prefix = false) {
         0x8d,0x22,0x21,0x9c,0x22,0x21,
         0xa9,15,0x8d,0x00,0x21,
         0x80,0xfe
+    ]});
+}
+
+// Poll the cartridge DSP-1 and send the product of two Q15 halves to CGRAM.
+export function dsp1Probe(mapping = "HiROM") {
+    const hi = mapping === "HiROM";
+    const dr = hi ? [0,0x60,0] : [0,0x80,0x30];
+    const sr = hi ? [0,0x70,0] : [0,0xc0,0x30];
+    const wait = [0xaf,...sr,0x10,0xfa]; // LDA.l SR, BPL wait
+    const send = byte => [0xa9,byte,0x8f,...dr];
+    const half = [...wait,...send(0),...send(0x40)];
+    return probe(mapping, {chipset:hi ? 5 : 3, ramCode:hi ? 1 : 0, code:[
+        0x78,0xa9,0x80,0x8d,0x00,0x21,       // SEI, force blank
+        ...wait,...send(0),...half,...half,
+        ...wait,0xaf,...dr,0xaf,...dr,0x4a,  // high byte of $2000 >> 1
+        0x9c,0x21,0x21,0x8d,0x22,0x21,0x9c,0x22,0x21,
+        0xa9,15,0x8d,0x00,0x21,0x80,0xfe
     ]});
 }

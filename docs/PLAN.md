@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 5 implemented, December 16, 2026.** The [console](../index.html) now selects region timing and stores battery saves and snapshots. See [save, compatibility and offline checks](TECHNICAL.md#milestone-5-results). The Milestone 4 sustained test on a physical phone remains open.
+**Status · Milestone 6 implemented, December 16, 2026.** The [console](../index.html) handles DSP-1 cartridges. See the [gameplay and restore checks](TECHNICAL.md#milestone-6-results). Super FX is the next expansion target. The Milestone 4 sustained test on a physical phone remains open.
 
 ## First playable target
 
@@ -75,13 +75,21 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 **Verified** — Both 120-field restores matched. A local A Link to the Past file survived eject and a full page reload. Generated tests checked invalid saves, copier headers, blocked storage and stale operations. Both pages passed offline Chrome checks from a fresh source-only build. See [Milestone 5 results](TECHNICAL.md#milestone-5-results) for the regional tests and the Super Ghouls ’n Ghosts graphics fix.
 
-## Expansion hardware
+### 6. Run DSP-1 cartridges
 
-Identify special boards in milestone 1. Implement each after the base machine has a reliable reference trace. Start with the following candidates from the local collection. Confirm each board independently of its filename.
+- [x] Decode the DSP-1 board from the cartridge header. Map both LoROM layouts and HiROM, including mirrored ports and battery RAM. Reject other DSP programs separately.
+- [x] Implement command framing, status polling, timed word transfers and signed fixed-point math. Test the camera, continuous raster output, three matrices and DMA with generated inputs.
+- [x] Preserve in-flight transfers and camera state in snapshots. Keep existing base-console slots and all battery records compatible.
+- [x] Enter the first Pilotwings flying lesson and a Super Mario Kart race. Compare 600 gameplay fields per game in Node and offline Chrome and verify 120 fields after a restore.
+
+**Verified** — The [DSP-1 tests](../tests/dsp1.test.mjs) and [local gameplay checks](TECHNICAL.md#milestone-6-results) passed. The inspector verified 77 of 84 local reset vectors, up from 75. The command model still needs physical timing measurements.
+
+## Remaining expansion hardware
+
+Add one board at a time. Confirm the hardware independently of the filename and preserve a reference trace for the previous milestone.
 
 | Candidate | Local exercise | First proof |
 | --- | --- | --- |
-| DSP-1 family | Pilotwings, Super Mario Kart | Command framing, busy state and fixed-point results |
 | Super FX / GSU | Star Fox, Yoshi’s Island | CPU handoff, shared memory, plot output and completion interrupt |
 | SA-1 | Super Mario RPG | Reset release, shared RAM arbitration, arithmetic, DMA and IRQ delivery |
 | Cx4 | Mega Man X2 and X3 | Command inputs, transformed coordinates and output RAM |

@@ -49,6 +49,7 @@ export class Bus {
         this.smp = new Smp(options);
         this.clock = new Timing(edge => this.edge(edge), cycles => this.smp.run(cycles),
             options?.region ?? regionFor(cartridge.header.region));
+        cartridge.connect(this.clock);
         this.io = new CpuIo(this.clock);
         this.ppu = new Ppu(this.clock);
     }
@@ -65,6 +66,7 @@ export class Bus {
         this.smp.reset();
         this.ppu.reset();
         this.dma.reset();
+        this.cartridge.dsp1?.reset();
     }
 
     private edge(kind: Edge) {
@@ -119,7 +121,7 @@ export class Bus {
             if (addr >= 0x4300 && addr <= 0x437f) return this.dma.read(addr, this.residue);
             return this.io.read(addr, this.residue, peek);
         }
-        return this.cartridge.read(bank, addr) ?? this.residue;
+        return this.cartridge.read(bank, addr, peek) ?? this.residue;
     }
 
     private store(address: number, value: number) {

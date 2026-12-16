@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Implementation plan](PLAN.md) · [Hardware references](#hardware-references)
 
-**Milestone 5 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot) and [Milestone 5 results](#milestone-5-results) for the latest verification.
+**Milestone 6 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results) and [DSP-1 results](#milestone-6-results).
 
 ## Console preview
 
@@ -61,6 +61,7 @@ One DOM-independent [Snes](../src/snes.ts) instance owns all mutable machine sta
 | `cpu.ts` | 65C816 registers, modes, flags, opcode sequencing, bus and idle cycles | Reset fetches and width transitions |
 | `bus.ts`, `cpuIo.ts` | Mapping, 128 KiB WRAM, open-bus state, access times, multiply/divide and interrupt latches | A status read can acknowledge a flag. A debugger peek cannot. |
 | `cartridge.ts` | Detection, normalized identity, ROM mirroring, SRAM and optional board devices | Mapping, save bounds and unsupported-board report |
+| `dsp1.ts` | Cartridge command port, word deadlines, fixed-point transforms and camera | Poll a multiplication and transfer the result into CGRAM |
 | `dma.ts` | Shared channel registers, transfer phases, HDMA tables and arbitration | CPU waits while the beam and sound continue |
 | `ppu.ts`, `video.ts` | Memory ports, counters, fetch/latch state, layer priority, windows and pixel output | An HDMA write changes only the affected lines or pixels |
 | `spc700.ts`, `smp.ts`, `dsp.ts` | Sound instructions, boot overlay, audio RAM, ports, timers, voices and echo | An uploaded program answers and produces known samples |
@@ -332,13 +333,53 @@ In an isolated offline Chrome profile, the two builds loaded each other's slots 
 | NTSC-J | Mario no Super Picross reached data selection with scripted input. |
 | PAL | Donkey Kong Country 2 reached the deck of Gangplank Galleon. Super Metroid reached its multilingual opening after file selection. Both previously stopped at region checks. |
 
-The 75 accepted local headers selected 64 NTSC-U, four NTSC-J and seven PAL profiles. For all 75, a snapshot after five fields reproduced the exact serialized state immediately and after advancing both machines one more field. This checks early startup only. The nine unsupported boards remain excluded. A 12-second offline desktop Chrome run of PAL Donkey Kong Country 2 recorded zero audio underruns and a 9.1 ms 95th-percentile execution time. Sustained testing on a physical phone remains open.
+The 75 accepted local headers selected 64 NTSC-U, four NTSC-J and seven PAL profiles. For all 75, a snapshot after five fields reproduced the exact serialized state immediately and after advancing both machines one more field. This checks early startup only. That run excluded the nine images unsupported in Milestone 5. A 12-second offline desktop Chrome run of PAL Donkey Kong Country 2 recorded zero audio underruns and a 9.1 ms 95th-percentile execution time. Sustained testing on a physical phone remains open.
 
 ### Super Ghouls ’n Ghosts
 
 The local image has country code 1 (NTSC-U). Gameplay showed the status strip above an empty black playfield. A trace showed an interrupt on line 38 enabling HDMA through `$420C` with an initial line count of one. The first transfer consumed a table count as register data, misaligning the background mode and main/sub screen writes.
 
 [DMA](../src/dma.ts) now advances the line counter first when starting mid-field with no channels enabled. For this setup, the first HBlank fetches the table count and the next sends the payload. A terminated channel stays terminated until the next initialization. See [Fullsnes, Starting HDMA midframe](https://patrickjohnston.org/ASM/ROM%20data/snestek.htm) and [SNESdev HDMA examples](https://snes.nesdev.org/wiki/HDMA_examples). Adding a new channel alongside an active one still needs physical verification. A [generated regression](../tests/dma.test.mjs) checks the register sequence. Local gameplay checks with movement and a jump showed the graveyard, trees, terrain, sprites and enemies together. No title-specific code is involved.
+
+## Milestone 6 results
+
+### DSP-1 board and timing
+
+The [cartridge decoder](../src/cartridge.ts) selects a board using the map, chipset, maker and normalized image size. The [SNESdev board overview](https://snes.nesdev.org/wiki/DSP_Expansion) and [Snes9x mapping code](https://github.com/snes9xgit/snes9x/blob/master/memmap.cpp) help distinguish DSP programs that share a header type. The inspector now verifies reset vectors and entry bytes for 77 distinct payloads out of 84 local files. The two additions are NTSC-U DSP-1 boards. Three Super FX, two Cx4, one SA-1 and one ExHiROM file remain unsupported. Five of the accepted files have warnings.
+
+| Board | Banks, including mirrors | Data (DR) | Status (SR) |
+| --- | --- | --- | --- |
+| LoROM through 1 MiB | `$30–3F`, `$B0–BF` | `$8000–BFFF` | `$C000–FFFF` |
+| LoROM above 1 MiB | `$60–6F`, `$E0–EF` | `$0000–3FFF` | `$4000–7FFF` |
+| HiROM | `$00–1F`, `$80–9F` | `$6000–6FFF` | `$7000–7FFF` |
+
+[Nintendo Book II, DSP-1 §§3-4 and 3-5](https://floating.muncher.se/bot/manual/book2_text.pdf#page=288) gives the transfer protocol, processing clock and per-word delays. [Dsp1](../src/dsp1.ts) accepts an eight-bit command, then little-endian parameter and result words. The command and each completed word set an absolute deadline in console ticks, rounding the 7.6 MHz cycle count up using the region's master rate. RQM (bit 7) signals readiness. Bit 4 indicates a pending high byte and bit 2 indicates command mode. CPU and DMA use the same port. A debugger peek leaves the transfer unchanged.
+
+Two timing details are provisional. A low input byte may latch up to eight master ticks before the deadline if the high byte arrives when ready. Pilotwings writes the low byte two ticks early on some multiplies. Command `$0A` produces successive four-word raster rows until the host replaces D with `$8000`. Super Mario Kart reads a word from SR and writes the echoed `$8080` back to DR. The emulator also accepts this value on a host write to D. These rules need measurement on a physical cartridge.
+
+The command model implements signed arithmetic, reciprocal and angle interpolation, rotations, three attitude matrices, camera setup, projection, target and continuous raster output. A separate local comparison ran two sets of 25,500 commands against the [bsnes DSP-1 arithmetic implementation](https://github.com/bsnes-emu/bsnes/blob/master/bsnes/sfc/coprocessor/dsp1/dsp1emu.cpp). Both sets matched, including signed endpoints and widely separated axis magnitudes. The comparison exercised arithmetic directly, with matrix setters checked through subsequent transforms. [Generated tests](../tests/dsp1.test.mjs) cover the public bus, reset, DMA, busy polling, fixed results and both raster stop sequences. The model does not execute chip firmware, expose the internal ROM dump or distinguish every DSP-1 revision. Diagnostic responses are simplified. The separate sound DSP is unchanged.
+
+### Saves and local runs
+
+[Format 2](../src/state.ts) adds 174 bytes to DSP-1 snapshots for command state, the data latch, timing deadline, input and output words, matrices and camera. Base console snapshots and all battery records retain format 1. The original Milestone 5 fixtures still round-trip byte for byte. The tests cover snapshots halfway through a word and while the next raster row is busy.
+
+Local checks reached the first light-plane lesson in Pilotwings and a 50 cc Mushroom Cup race in Super Mario Kart. Inputs banked the plane and accelerated and steered the kart. Both games produced stereo audio. The [replay script](../scripts/replay.mjs) compared every field across Node 22 and offline Chrome 159 using the same cold boot and button sequence.
+
+| NTSC-U cartridge | Fields | Last master tick | Last picture / audio / state hashes | Nonzero stereo pairs |
+| --- | --- | ---: | --- | ---: |
+| Pilotwings, LoROM | 1,550–2,149 | 768,337,088 | 2149115341 / 1799151857 / 2947659163 | 319,451 |
+| Super Mario Kart, HiROM | 2,100–2,699 | 964,888,378 | 3445749752 / 175881773 / 4195453103 | 319,473 |
+
+To reproduce with matching local images, run the following commands.
+
+```sh
+npm run replay -- "roms/Pilotwings.smc" pilotwings
+npm run replay -- "roms/Super Mario Kart.smc" kart
+```
+
+Snapshots after 1,695 and 2,450 fields respectively restored on the corresponding images with copier prefixes removed. Each matched the uninterrupted machine for 120 more fields of video, audio and master time and produced identical final snapshot bytes. Super Mario Kart also passed a separate battery round trip.
+
+In a fresh offline Chrome profile, both games reloaded slot 6 at the saved master tick after a page reload and resumed play. Over separate 600-field windows in the standalone desktop page, Pilotwings took 5.5 ms median and 8 ms at the 95th percentile per field. Super Mario Kart took 6 ms and 9 ms respectively. Both recorded zero audio underruns during those windows. These short checks do not establish sustained mobile performance.
 
 ## Verification and performance
 

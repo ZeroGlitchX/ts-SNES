@@ -1,3 +1,5 @@
+import { Dsp1 } from "./dsp1.js";
+import type { Timing } from "./timing.js";
 import { hash } from "fast-sha256";
 
 const headers = { LoROM: 0x7fc0, HiROM: 0xffc0, ExHiROM: 0x40ffc0 };
@@ -133,14 +135,32 @@ export function inspectCartridge(image: Uint8Array): Candidate[] {
     return candidates.sort((a, b) => b.score - a.score);
 }
 
-function unsupported(h: Candidate, subtype: number): string | undefined {
+// Several different DSP programs use the same chipset byte. Decode the
+// board before claiming an address range, independent of filename or title.
+function expansion(h: Candidate, maker: number): string {
+    if (h.chipset === 3) {
+        if (h.mapByte === 0x30) return "DSP-4";
+        if ([0x20,0x21,0x31].includes(h.mapByte)) return "DSP-1";
+    }
+    if (h.chipset === 5) {
+        if (h.mapByte === 0x20) return "DSP-2";
+        if (h.mapByte === 0x30 && maker === 0xb2) return "DSP-3";
+        if ([0x21,0x30,0x31].includes(h.mapByte)) return "DSP-1";
+    }
+    return "DSP family";
+}
+
+function unsupported(h: Candidate, subtype: number, maker: number): string | undefined {
     if (h.mapping === "ExHiROM") return "ExHiROM";
     if (h.mapByte === 0x23) return "SA-1";
     if (h.mapByte === 0x22 || h.mapByte === 0x32) return "S-DD1";
     if (h.mapByte === 0x3a) return "SPC7110";
     if (h.chipset <= 2) return;
     switch (h.chipset >> 4) {
-        case 0: return "DSP family";
+        case 0: {
+            const name = expansion(h, maker);
+            return name === "DSP-1" ? undefined : name;
+        }
         case 1: return "Super FX";
         case 2: return "OBC-1";
         case 3: return "SA-1";
@@ -157,6 +177,7 @@ export class Cartridge {
     readonly identity: string;
     readonly romSize: number;
     readonly battery: boolean;
+    dsp1?: Dsp1;
     private readonly rom: Uint8Array;
     private readonly ram: Uint8Array;
 
@@ -171,16 +192,32 @@ export class Cartridge {
         }
         this.header = h;
         this.romSize = image.length - h.prefix;
-        const board = unsupported(h, image[h.prefix + h.offset - 1]);
+        const board = unsupported(h, image[h.prefix + h.offset - 1], image[h.prefix + h.offset + 26]);
         if (board) throw new CartridgeError(board + " cartridges are not supported yet.", candidates);
         if (this.romSize > 0x400000) throw new CartridgeError("This mapping exceeds 4 MiB.", candidates);
         const maxRamCode = h.mapping === "LoROM" ? 9 : 8;
         if (h.chipset && h.ramCode > maxRamCode) throw new CartridgeError("Unsupported cartridge RAM size.", candidates);
-        this.battery = h.chipset === 2;
+        this.battery = h.chipset === 2 || h.chipset === 5;
         this.ram = new Uint8Array(h.chipset && h.ramCode ? 1024 << h.ramCode : 0);
         // Copy even Node Buffers, whose slice() would retain the caller's storage.
         this.rom = new Uint8Array(image.subarray(h.prefix));
         this.identity = Array.from(hash(this.rom), b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    connect(clock: Timing) {
+        if (this.header.chipset === 3 || this.header.chipset === 5) this.dsp1 = new Dsp1(clock);
+    }
+
+    // Zero is unmapped, one selects DR, two selects SR. Bit 7 mirrors the bank.
+    private dspPort(bank: number, addr: number) {
+        if (this.header.mapping === "HiROM") {
+            if ((bank & 0x60) || (addr & 0xe000) !== 0x6000) return 0;
+            return addr < 0x7000 ? 1 : 2;
+        }
+        if (this.romSize > 0x100000) {
+            if ((bank & 0x70) !== 0x60 || addr >= 0x8000) return 0;
+        } else if ((bank & 0x70) !== 0x30 || addr < 0x8000) return 0;
+        return addr & 0x4000 ? 2 : 1;
     }
 
     get ramSize() { return this.ram.length; }
@@ -202,7 +239,11 @@ export class Cartridge {
     }
 
     // The system bus has already claimed WRAM and I/O before consulting the board.
-    read(bank: number, addr: number): number | undefined {
+    read(bank: number, addr: number, peek = false): number | undefined {
+        if (this.dsp1) {
+            const port = this.dspPort(bank,addr);
+            if (port) return port === 1 ? this.dsp1.read(peek) : this.dsp1.status();
+        }
         const ram = this.ramOffset(bank, addr);
         if (ram >= 0) return this.ram[ram];
         if (addr < 0x8000 && !(bank & 0x40)) return;
@@ -213,6 +254,7 @@ export class Cartridge {
     }
 
     write(bank: number, addr: number, value: number) {
+        if (this.dsp1 && this.dspPort(bank,addr) === 1) return this.dsp1.write(value);
         const ram = this.ramOffset(bank, addr);
         if (ram >= 0) this.ram[ram] = value;
     }

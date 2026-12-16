@@ -56,7 +56,7 @@ test("tied headers require a mapping override, mismatched duplicates lose", () =
 });
 
 test("extra chips and ExHiROM report the unsupported board", () => {
-    for (const [chipset, name] of [[3,/DSP/], [0x13,/Super FX/], [0x35,/SA-1/], [0xf3,/Cx4/]]) {
+    for (const [chipset, name] of [[5,/DSP-2/], [0x13,/Super FX/], [0x35,/SA-1/], [0xf3,/Cx4/]]) {
         const data = probe("LoROM",{chipset});
         data[0x7fbf] = 0x10;
         assert.throws(() => new Snes(data), name);
@@ -112,7 +112,7 @@ test("a failed or superseded selection cannot disturb a live machine", async () 
     const live = await session.select(async () => probe());
     live.step();
     const ticks = live.bus.ticks;
-    await assert.rejects(session.select(async () => probe("HiROM",{chipset:5})),/DSP/);
+    await assert.rejects(session.select(async () => probe("LoROM",{chipset:5})),/DSP/);
     await assert.rejects(session.select(async () => new Uint8Array()),CartridgeError);
     assert.equal(session.machine,live);
     assert.equal(session.machine.bus.ticks,ticks);

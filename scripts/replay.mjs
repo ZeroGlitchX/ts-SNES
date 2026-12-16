@@ -54,15 +54,28 @@ function replay(Machine, bytes, pads, start) {
 
 const file = process.argv[2];
 const bytes = file ? await readFile(file) : scene();
-const start = file ? 2100 : 0;
+// Optional local cartridge runs use explicit input sequences. The core
+// never selects a board or controller sequence by file name.
+const profile = process.argv[3] ?? "world";
+const sequences = {
+    world: {start:2100, keys:[
+        [340,8,bits.b], [440,8,bits.b], [540,8,bits.b], [1660,65,bits.left],
+        [1770,10,bits.b], [1980,380,bits.right], [2040,32,bits.b], [2170,35,bits.b],
+        [2340,350,bits.right], [2410,32,bits.b], [2530,32,bits.b]
+    ]},
+    pilotwings: {start:1550, keys:[
+        ...[380,570,760,940,1110,1290,1460].map(field => [field,5,bits.start]),
+        [1720,80,bits.right], [2090,70,bits.left]
+    ]},
+    kart: {start:2100, keys:[
+        ...[360,540,670,790,1000,1130,1300,1500,1700].map(field => [field,5,bits.start]),
+        [460,5,bits.up], [1820,1100,bits.b], [2520,45,bits.right]
+    ]}
+};
+if (!Object.hasOwn(sequences, profile)) throw new Error("Expected world, pilotwings or kart");
+const start = file ? sequences[profile].start : 0;
 const pads = Array.from({length: start+600}, () => [0,0]);
-// Recorded field numbers for the local NTSC Super Mario World check.
-// Other images can use the same sequence for a cross-runtime comparison.
-for (const [field, length, mask] of [
-    [340,8,bits.b], [440,8,bits.b], [540,8,bits.b], [1660,65,bits.left],
-    [1770,10,bits.b], [1980,380,bits.right], [2040,32,bits.b], [2170,35,bits.b],
-    [2340,350,bits.right], [2410,32,bits.b], [2530,32,bits.b]
-]) {
+for (const [field, length, mask] of sequences[profile].keys) {
     for (let i = field; i < Math.min(field+length, pads.length); i++) pads[i][0] |= mask;
 }
 const expected = replay(Snes, bytes, pads, start);
