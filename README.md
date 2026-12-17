@@ -1,6 +1,6 @@
 # ts-SNES · Super Nintendo Entertainment System / Super Famicom
 
-**Milestone 8 · SA-1.** Play local LoROM and HiROM cartridges, including DSP-1, Super FX and SA-1 boards, with stereo sound, two controllers and the Super Famicom handheld layout. The emulator selects NTSC-U, NTSC-J or PAL timing from the cartridge and supports battery saves and nine save slots per game. Local checks reached the first battle in Super Mario RPG. See the [SA-1 results and limits](docs/TECHNICAL.md#milestone-8-results).
+**Milestone 9 · Cx4.** Play local LoROM and HiROM cartridges, including DSP-1, Super FX, SA-1 and Cx4 boards, with stereo sound, two controllers and the Super Famicom handheld layout. The emulator selects NTSC-U, NTSC-J or PAL timing from the cartridge and supports battery saves and nine save slots per game. Local checks reached the opening stages of Mega Man X2 and X3. See the [Cx4 results and limits](docs/TECHNICAL.md#milestone-9-results).
 
 ![Super Famicom-inspired handheld with a Mount Fuji sunset and the companion panel](docs/console.png)
 
@@ -21,7 +21,7 @@ Choose **Load ROM**, click the screen or drop a local `.sfc` or `.smc` file to s
 
 Choose **Test** beside Volume before loading a cartridge to hear the DSP chime. Mute leaves emulation running. The chime and game audio use AudioWorklet when available. On plain HTTP, including a phone connected over a local network, the emulator schedules short stereo buffers through Web Audio. If the browser needs a tap to enable playback, tap a control. If audio is unavailable, video continues on the browser clock.
 
-A payload checksum warning means the cartridge bytes differ from the checksum in its header. An unusual map byte means the loader used other header evidence to select the mapping. These warnings allow play. A bad or modified cartridge header can select the wrong region. Ambiguous layouts and unsupported boards report an error. The information panel identifies DSP-1, Super FX and SA-1 boards automatically. The emulator handles DSP-1 commands without an external firmware file. DSP-2 through DSP-4, Cx4 and ExHiROM remain unsupported.
+A payload checksum warning means the cartridge bytes differ from the checksum in its header. An unusual map byte means the loader used other header evidence to select the mapping. These warnings allow play. A bad or modified cartridge header can select the wrong region. Ambiguous layouts and unsupported boards report an error. The information panel identifies DSP-1, Super FX, SA-1 and Cx4 boards automatically. DSP-1 and Cx4 work without external firmware files. DSP-2 through DSP-4 and ExHiROM remain unsupported.
 
 ## Save and resume
 
@@ -75,12 +75,12 @@ Theme, Pixel/Smooth/CRT, volume, mute and gamepad preferences use browser storag
 
 - Both pages use the [256 × 224 WebP](assets/standby.webp) exported in GIMP at 95% quality. Run `npm run build` to embed it unchanged. The [master PNG](assets/standby.png) stays at full resolution. The optional `npm run build:art` command overwrites the WebP with a larger lossless export from Chrome.
 - `npm run typecheck` checks the browser app, then checks the core and gamepad mappings again without DOM types.
-- `npm test` builds both pages and runs the generated cartridge, bus, CPU, raster, sound, DSP-1, Super FX, SA-1, worklet, regional timing, save restoration and gamepad tests without any local game files.
+- `npm test` builds both pages and runs the generated cartridge, bus, CPU, raster, sound, DSP-1, Super FX, SA-1, Cx4, worklet, regional timing, save restoration and gamepad tests without any local game files.
 - `npm run vectors -- /path/to/65816/v1` optionally checks CPU state and bus cycles against a separate local copy of [SingleStepTests/65816](https://github.com/SingleStepTests/65816). Keep the 512 JSON files outside the project.
 - `npm run vectors:spc -- /path/to/spc700/v1` checks all 256 sound CPU opcodes against an external [SPC700 test corpus](https://github.com/SingleStepTests/spc700).
 - `npm run test:browser` checks both pages offline in desktop Chrome with keyboard and gamepad input, measured AudioWorklet output and save checks including blocked storage. It also verifies the HTTP audio fallback with generated NTSC and PAL cartridges.
 - Optionally run `npm run test:browser -- --mobile` to include narrow layouts, multi-touch input and the Pixel 7 profile for HTTP audio. Set `SCREENSHOTS` to an output directory to record layouts.
-- `npm run replay` compares 600 fields of native video, audio and machine state in Node and offline Chrome using a generated Mode 1 scene. Pass `-- "roms/Super Mario World.smc"` to exercise the local level-entry sequence. The DSP-1 sequences use `npm run replay -- "roms/Pilotwings.smc" pilotwings` and `npm run replay -- "roms/Super Mario Kart.smc" kart`. [Super FX replay commands](docs/TECHNICAL.md#super-fx-gameplay-checks) use the `starfox`, `stunt` and `yoshi` profiles. Run `npm run replay -- "roms/Super Mario RPG.smc" rpg` for the [first battle](docs/TECHNICAL.md#super-mario-rpg-gameplay).
+- `npm run replay` compares 600 fields of native video, audio and machine state in Node and offline Chrome using a generated Mode 1 scene. Pass `-- "roms/Super Mario World.smc"` to exercise the local level-entry sequence. The DSP-1 sequences use `npm run replay -- "roms/Pilotwings.smc" pilotwings` and `npm run replay -- "roms/Super Mario Kart.smc" kart`. [Super FX replay commands](docs/TECHNICAL.md#super-fx-gameplay-checks) use the `starfox`, `stunt` and `yoshi` profiles. Run `npm run replay -- "roms/Super Mario RPG.smc" rpg` for the [first battle](docs/TECHNICAL.md#super-mario-rpg-gameplay). The [Mega Man replays](docs/TECHNICAL.md#mega-man-x2-and-x3-gameplay) use the `x2` and `x3` profiles.
 - `npm run bench -- "roms/example.sfc" 600 desktop` measures ten minutes in offline Chrome. Use `mobile` for a Pixel 7 viewport simulation on the same computer. Read `window.snesStats()` in the browser console for timing and audio queue statistics.
 
 See the [implementation plan](docs/PLAN.md), [technical design](docs/TECHNICAL.md) and [hardware references](docs/TECHNICAL.md#hardware-references) for the next milestones.

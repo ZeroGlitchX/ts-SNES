@@ -10,7 +10,7 @@ export const program = Uint8Array.of(
     0x80, 0xfe                    // BRA self
 );
 
-export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1, mapByte, maker, expansion, irq } = {}) {
+export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x8000, region = 1, mapByte, maker, expansion, subtype, irq } = {}) {
     const offset = { LoROM: 0x7fc0, HiROM: 0xffc0, ExHiROM: 0x40ffc0 }[mapping];
     const h = new DataView(bytes.buffer, bytes.byteOffset + offset, 64);
     bytes.set(Buffer.from("TS-SNES RESET PROBE".padEnd(21)), offset);
@@ -21,6 +21,7 @@ export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x80
     h.setUint8(25, region);
     if (maker !== undefined) h.setUint8(26, maker);
     if (expansion !== undefined) bytes[offset-3] = expansion;
+    if (subtype !== undefined) bytes[offset-1] = subtype;
     if (irq !== undefined) h.setUint16(62, irq, true);
     h.setUint16(28, 0xffff, true);
     h.setUint16(30, 0, true);
@@ -155,4 +156,28 @@ export function sa1Probe(prefix = false) {
     set(0x2100,15);
     code.push(0x40);
     return probe("LoROM",{prefix,mapByte:0x23,chipset:0x35,ramCode:5,irq:0x8100,code});
+}
+
+// The Cx4 fetches a page from $00:9000. Run the host poll from WRAM
+// while the cartridge bus is unavailable, then display 3 * 7 as red.
+export function cx4Probe(words = [0x6403,0x9c07,0x6002,0xe060,0xfc00], options = {}) {
+    const poll = [
+        0x9c,0x4f,0x7f,                       // start at PC 0
+        0xad,0x5e,0x7f,0x29,0x40,0xd0,0xf9,   // wait for bit 6 to clear
+        0xad,0x80,0x7f,                       // read R0
+        0x9c,0x21,0x21,0x8d,0x22,0x21,0x9c,0x22,0x21,
+        0xa9,15,0x8d,0x00,0x21,0x80,0xfe
+    ];
+    const code = Buffer.alloc(0x1000 + words.length*2);
+    code.set([
+        0x78,0xa9,0x80,0x8d,0x00,0x21,        // SEI, force blank
+        0xa9,1,0x8d,0x51,0x7f,                // mask the Cx4 IRQ
+        0xa9,0x90,0x8d,0x4a,0x7f,
+        0xa2,poll.length-1,                   // copy to $0000
+        0xbd,0x40,0x80,0x95,0,0xca,0x10,0xf8,
+        0x4c,0,0
+    ]);
+    code.set(poll,0x40);
+    words.forEach((op,i) => code.writeUInt16LE(op,0x1000+2*i));
+    return probe("LoROM",{chipset:0xf3,maker:0x33,expansion:0,subtype:0x10,code,...options});
 }

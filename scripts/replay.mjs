@@ -59,7 +59,18 @@ const bytes = file ? await readFile(file) : scene();
 const profile = process.argv[3] ?? "world";
 const presses = (mask, ...times) => times.map(field => [field,6,mask]);
 const fxMenu = presses(bits.start,400,550,720,900,1060);
+// Skip the intros, then run right, shoot and jump through the opening stage.
+function megaMan(start, ...menu) {
+    const keys = presses(bits.start,360,550,750,980,...menu);
+    for (let i = 1101; i < start+600; i++) {
+        if (menu.some(t => i >= t && i < t+6)) continue;
+        keys.push([i,1,bits.right | (i%42 < 6 ? bits.y : 0) | (i%80 < 18 ? bits.b : 0)]);
+    }
+    return {start,keys};
+}
 const sequences = {
+    x2: megaMan(2230,1190,1420,1650),
+    x3: megaMan(3300,1450,2100,2700,3200),
     world: {start:2100, keys:[
         [340,8,bits.b], [440,8,bits.b], [540,8,bits.b], [1660,65,bits.left],
         [1770,10,bits.b], [1980,380,bits.right], [2040,32,bits.b], [2170,35,bits.b],

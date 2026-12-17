@@ -55,7 +55,7 @@ export class Bus {
     }
 
     get ticks() { return this.clock.ticks; }
-    get irqLine() { return this.io.irq || !!this.cartridge.gsu?.irq || !!this.cartridge.sa1?.irq; }
+    get irqLine() { return this.io.irq || !!this.cartridge.gsu?.irq || !!this.cartridge.sa1?.irq || !!this.cartridge.cx4?.irq; }
     get nmiPending() { return this.io.nmiPending; }
     set nmiPending(value: boolean) { this.io.nmiPending = value; }
 
@@ -69,6 +69,7 @@ export class Bus {
         this.cartridge.dsp1?.reset();
         this.cartridge.gsu?.reset();
         this.cartridge.sa1?.reset(this.ticks);
+        this.cartridge.cx4?.reset();
     }
 
     private edge(kind: Edge) {

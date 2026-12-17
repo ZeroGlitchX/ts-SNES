@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Implementation plan](PLAN.md) · [Hardware references](#hardware-references)
 
-**Milestone 8 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results), [DSP-1 results](#milestone-6-results), [Super FX results](#milestone-7-results) and [SA-1 results](#milestone-8-results).
+**Milestone 9 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results), [DSP-1 results](#milestone-6-results), [Super FX results](#milestone-7-results), [SA-1 results](#milestone-8-results) and [Cx4 results](#milestone-9-results).
 
 ## Console preview
 
@@ -460,6 +460,54 @@ Node 22.22.1 and offline Chrome 159.0.8154.58 agreed on video, audio, clock and 
 In an isolated offline desktop Chrome profile, the standalone page ran 601 fields around the first battle at 1.001× speed with zero audio underruns. The final 600 execution times had a median of 8.4 ms and a 95th percentile of 10.2 ms. After a page reload, slot 6 restored at master tick 2,241,756,928 and resumed.
 
 The previous 600-step results for Super Mario World, Super Mario Kart and Star Fox were unchanged. The local inspector verified reset vectors and entry bytes for 81 distinct payloads in 84 files. The remaining images require Cx4 (two) and ExHiROM (one). Five accepted files retained header warnings. A separate 600-step comparison of the two local Super Mario All-Stars files and Donkey Kong Country against Milestone 7 reproduced each file’s video, audio, time and final snapshot.
+
+## Milestone 9 results
+
+### Capcom Cx4
+
+The [loader](../src/cartridge.ts) checks the LoROM header at `$7FC0` after copier prefix removal. The supported layout has map byte `$20`, cartridge type `$F3`, extended header marker `$33`, custom subtype `$10`, at most 2 MiB of ROM and no external RAM. The chip’s 3 KiB of working RAM is internal. The filename and title play no part in detection.
+
+I found no public manufacturer instruction manual for this chip. The [Super Famicom Development Wiki](https://wiki.superfamicom.org/capcom-cx4-hitachi-hg51b169) covers the HG51B169 and its host interface. The Capcom CX4 sections of [Fullsnes](https://patrickjohnston.org/ASM/ROM%20data/snestek.htm) document the cartridge layout, math tables, instruction encodings and command entry points. The [ares HG51B core](https://github.com/ares-emulator/ares/tree/master/ares/component/processor/hg51b) and [SNES cartridge interface](https://github.com/ares-emulator/ares/tree/master/ares/sfc/coprocessor/hitachidsp) helped resolve register aliases, cache behavior, flags and IRQ acknowledgment.
+
+The [Cx4 core](../src/cx4.ts) executes 16-bit instructions from the loaded cartridge. A write to `$7F4F` starts execution at the requested word in the selected program bank. The host can poll bit 6 of `$7F5E`. The same interpreter runs the cartridge’s own startup checks, OAM builder, geometry and graphics routines.
+
+- A 20 MHz oscillator advances by an integer ratio to SNES master time. The core keeps the remaining fraction across calls, including idle periods. It has a 24-bit accumulator, signed 48-bit product, 16 general registers, an eight-level return stack and two 256-word program cache pages.
+- The host can access internal RAM at `$6000–6BFF` and `$7000–7BFF` in the system banks. Cache loads, DMA and external accesses take ownership of the ROM bus. During that interval host ROM reads see open bus except for the mapped register and vector window at `$00:FFC0–FFFF` and its mirrors.
+- The emulator computes the reciprocal, square root, sine, arcsine, tangent and cosine tables once on demand. A generated Cx4 program reads all 1,024 words through the data ROM instructions and writes them to RAM in little-endian order. The 3,072 bytes match [higan’s published SHA-256](https://higan.readthedocs.io/en/v104/guides/import/). No chip dump or game code ships with the emulator.
+
+**Limits** — The timing of simultaneous host and coprocessor accesses, page transitions, zero wait states and interrupt edges still needs physical measurements. Unknown instruction encodings currently act as no-ops. Subtraction overflow follows the ares model. The ROM configuration bit is readable and writable, with no simulation of separate chip enables. The local game tests cover two NTSC-U opening stages. Later bosses and wireframe effects remain unverified.
+
+### Cx4 tests and saves
+
+The [generated tests](../tests/cx4.test.mjs) include a host program that moves its polling loop into WRAM while the Cx4 fetches a page, multiplies 3 by 7 and supplies the backdrop color. Another program rotates (4, 10) by 45 degrees and stores the signed integer coordinates (−5, 9) in shared RAM. Additional cases cover register mirrors, branches, page locks, aborts, IRQs, delayed reads, suspension, DMA and split clock advances.
+
+[Snapshot format 5](../src/state.ts) applies only to Cx4 slots. It includes the running program, partially filled cache pages, stack, RAM, registers, pending bus transactions, interrupts and fractional clock phase. The generated math tables are immutable and excluded. Other boards keep their existing slot and battery versions.
+
+### Mega Man X2 and X3 gameplay
+
+Run these [input sequences](../scripts/replay.mjs) with matching local cartridges.
+
+```sh
+npm run replay -- "roms/Mega Man X2.smc" x2
+npm run replay -- "roms/Mega Man X3.smc" x3
+```
+
+The input starts each game, then runs, jumps and fires. X2 entered the factory. X3 advanced from the opening dialogue to the first enemies. Independent calls to each cartridge’s own Cx4 code at base `$02:8000` returned −84 for −12 × 7 (page 2, PC `$25`), 5 for the length of (3, 4) (page 2, PC `$15`) and 289 for the square of −17 (page 14, PC `$54`).
+
+Node 22.22.1 and offline Chrome 159.0.8154.58 matched video, audio, master time and state at every step of both 600-step intervals. Each interval contained 319,474 nonzero stereo pairs.
+
+| Game | Replay indices | Final master tick | Video hash | Audio hash | State hash |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mega Man X2 | 2,230–2,829 | 1,011,345,808 | 945860162 | 931008185 | 693095839 |
+| Mega Man X3 | 3,300–3,899 | 1,393,727,490 | 3542611374 | 2255344400 | 221366683 |
+
+A separate restore test saved 1,253,675 bytes at the start of each interval, then added a copier header to X2 and removed one from X3 in memory. All 600 subsequent pictures, stereo samples and master times matched uninterrupted execution for each game. Both final snapshots matched byte for byte.
+
+In separate 600-field gameplay intervals on an AMD Ryzen 7 260, the offline desktop page ran at 1.0001× (X2) and 0.9982× (X3) with zero audio underruns. Median execution times at the end of those runs were 5.9 and 6.2 ms. The 95th percentiles were 7.2 and 8.0 ms. After a page reload in an isolated profile, slot 6 restored X2 at master tick 1,012,417,888 and X3 at 1,394,799,514. Both resumed.
+
+The Super Mario RPG replay preserved its Milestone 8 hashes. The [inspector](../scripts/inspect.mjs) verified reset vectors and entry bytes for 82 distinct payloads in 83 local files. Three accepted images carry header warnings. Tales of Phantasia requires ExHiROM mapping.
+
+The current copies of Super Mario All-Stars and Donkey Kong Country (USA, Rev 2) pass the checksum and map checks in both Milestone 8 and Milestone 9. The latter has map byte `$31`. For each image, the first 600 steps produced matching pictures, stereo samples, master times and final snapshots across these two builds. The warning rules are unchanged.
 
 ## Verification and performance
 

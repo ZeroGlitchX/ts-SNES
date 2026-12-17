@@ -11,7 +11,7 @@ function envelope(machine: Snes, kind: Kind, length: number, input?: Uint8Array)
     const cart = machine.cartridge, clock = machine.bus.clock;
     // Snapshots include the board's device payload. Battery records
     // contain only cartridge RAM, independent of processor revision.
-    const version = kind === "battery" ? 1 : cart.sa1 ? 4 : cart.gsu ? 3 : cart.dsp1 ? 2 : 1;
+    const version = kind === "battery" ? 1 : cart.cx4 ? 5 : cart.sa1 ? 4 : cart.gsu ? 3 : cart.dsp1 ? 2 : 1;
     const size = header + length + digest;
     const bytes = input ?? new Uint8Array(size);
     if (!(bytes instanceof Uint8Array) || bytes.length !== size) throw new Error("Incorrect save size");
@@ -102,6 +102,7 @@ function layout(machine: Snes) {
     }
     cartridge.dsp1?.state(device);
     cartridge.gsu?.state(device);
+    cartridge.cx4?.state(device);
     const length = fields.length * 8 + arrays.reduce((n,a) => n + a.byteLength, cartridge.ramSize);
     return {fields, arrays, length};
 }
@@ -158,6 +159,7 @@ export function loadState(current: Snes, bytes: Uint8Array): Snes {
     }
     candidate.cartridge.dsp1?.validate();
     candidate.cartridge.gsu?.validate();
+    candidate.cartridge.cx4?.validate();
     candidate.cartridge.sa1?.validate(clock.ticks);
     smp.cpu.resumeInstruction();
     return candidate;

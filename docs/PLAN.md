@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 8 implemented, December 16, 2026.** The [console](../index.html) runs SA-1 cartridges. See the [gameplay and restore checks](TECHNICAL.md#milestone-8-results). Cx4 is the next expansion target. Use desktop browsers for milestone checks. Phone layouts, touch controls and on-device playback are optional follow-ups.
+**Status · Milestone 9 implemented, December 16, 2026.** The [console](../index.html) runs Cx4 cartridges. See the [gameplay and restore checks](TECHNICAL.md#milestone-9-results). The next mapping target is ExHiROM. Use desktop browsers for milestone checks. Phone layouts, touch controls and on-device playback are optional follow-ups.
 
 ## First playable target
 
@@ -100,14 +100,18 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 **Verified** — The [SA-1 tests](../tests/sa1.test.mjs) and [gameplay checks](TECHNICAL.md#super-mario-rpg-gameplay) passed. The inspector verified 81 of 84 local reset vectors and entry bytes. Hardware comparison of simultaneous accesses and conversion timing remains open.
 
-## Remaining expansion hardware
+### 9. Run Cx4 cartridges
 
-Add one board at a time. Confirm the hardware independently of the filename and preserve a reference trace for the previous milestone.
+- [x] Detect the extended header and run the cartridge’s HG51B instructions at 20 MHz. Generate the internal math tables and verify their SHA-256.
+- [x] Exercise shared RAM, cache loads, DMA, interrupt signaling and coordinate rotation using generated programs.
+- [x] Resume partial operations, preserve previous save versions and check the Super Mario RPG replay against Milestone 8.
+- [x] Reach the first playable stages of Mega Man X2 and X3. Compare 600 steps per game across Node and desktop Chrome and after restoring a snapshot.
 
-| Candidate | Local exercise | First proof |
-| --- | --- | --- |
-| Cx4 | Mega Man X2 and X3 | Command inputs, transformed coordinates and output RAM |
+**Verified** — The [Cx4 tests](../tests/cx4.test.mjs) and [gameplay checks](TECHNICAL.md#mega-man-x2-and-x3-gameplay) passed. The inspector verified 82 of 83 local reset vectors and entry bytes. Physical comparison of bus timing and later game effects remains open.
 
-Treat ExHiROM as a mapping problem separate from added processors. Keep later boards, accessories and 1CHIP differences in separate test groups. A recognized board, a boot, a title screen, interactive play and verified save restoration are distinct results.
+## Next checks
 
-After the expansions, review how the panel presents nonfatal map and checksum warnings during play. Keep the details available for diagnosing modified or damaged images.
+- Review the presentation of nonfatal map and checksum warnings. The previous Donkey Kong Country image with map byte `$92` is no longer in the test set. Keep the details available for diagnosing modified or damaged images.
+- Test ExHiROM separately from cartridge processors. Use the six MiB Tales of Phantasia image to check the header, reset bank, both ROM regions and mirroring before gameplay and save checks.
+
+Keep later boards, accessories and 1CHIP differences in separate test groups. A recognized board, a boot, a title screen, interactive play and verified save restoration are distinct results.

@@ -1,3 +1,4 @@
+import { Cx4 } from "./cx4.js";
 import { Sa1 } from "./sa1.js";
 import { Gsu } from "./gsu.js";
 import { Dsp1 } from "./dsp1.js";
@@ -173,7 +174,10 @@ function unsupported(h: Candidate, subtype: number, maker: number): string | und
         case 3: return "SA-1 variant";
         case 4: return "S-DD1";
         case 5: return "S-RTC";
-        case 15: if (subtype === 0x10) return "Cx4";
+        case 15:
+            if (subtype !== 0x10) break;
+            if (h.mapping === "LoROM" && h.mapByte === 0x20 && h.chipset === 0xf3 && maker === 0x33) return;
+            return "Cx4 variant";
     }
     return "Chipset " + hex(h.chipset);
 }
@@ -187,6 +191,7 @@ export class Cartridge {
     dsp1?: Dsp1;
     readonly gsu?: Gsu;
     readonly sa1?: Sa1;
+    readonly cx4?: Cx4;
     private readonly rom: Uint8Array;
     private readonly ram: Uint8Array;
 
@@ -206,6 +211,10 @@ export class Cartridge {
         const sa1 = h.mapByte === 0x23;
         if (sa1 && (h.ramCode < 1 || h.ramCode > 8)) throw new CartridgeError("Unsupported SA-1 BW-RAM size.", candidates);
         if (!sa1 && this.romSize > 0x400000) throw new CartridgeError("This mapping exceeds 4 MiB.", candidates);
+        const cx4 = h.chipset === 0xf3;
+        if (cx4 && (this.romSize > 0x200000 || h.ramCode || image[h.prefix+h.offset-3])) {
+            throw new CartridgeError("Unsupported Cx4 memory layout.", candidates);
+        }
         const fx = (h.chipset >> 4) === 1;
         let size = h.ramCode;
         if (fx) {
@@ -224,15 +233,22 @@ export class Cartridge {
         // Copy even Node Buffers, whose slice() would retain the caller's storage.
         this.rom = new Uint8Array(image.subarray(h.prefix));
         const read = (offset: number) => this.rom[mirror(offset,this.romSize)];
+        if (cx4) this.cx4 = new Cx4(read);
         if (fx) this.gsu = new Gsu(read, this.ram);
         if (sa1) this.sa1 = new Sa1(read, this.ram);
         this.identity = Array.from(hash(this.rom), b => b.toString(16).padStart(2, "0")).join("");
     }
 
-    get chip() { return this.sa1 ? "SA-1" : this.gsu ? "Super FX" : this.dsp1 ? "DSP-1" : ""; }
+    get chip() {
+        if (this.cx4) return "Cx4";
+        if (this.sa1) return "SA-1";
+        if (this.gsu) return "Super FX";
+        return this.dsp1 ? "DSP-1" : "";
+    }
 
     connect(clock: Timing) {
-        clock.accelerator = this.gsu ?? this.sa1;
+        clock.accelerator = this.gsu ?? this.sa1 ?? this.cx4;
+        if (this.cx4) this.cx4.pal = clock.pal;
         if (this.sa1) this.sa1.pal = clock.pal;
         if (this.header.chipset === 3 || this.header.chipset === 5) this.dsp1 = new Dsp1(clock);
     }
@@ -269,6 +285,7 @@ export class Cartridge {
 
     // The system bus has already claimed WRAM and I/O before consulting the board.
     read(bank: number, addr: number, peek = false): number | undefined {
+        if (this.cx4) return this.cx4.read(bank << 16 | addr);
         if (this.sa1) return this.sa1.hostRead(bank << 16 | addr,peek);
         if (this.gsu) return this.gsu.read(bank,addr);
         if (this.dsp1) {
@@ -285,6 +302,7 @@ export class Cartridge {
     }
 
     write(bank: number, addr: number, value: number) {
+        if (this.cx4) return this.cx4.write(bank << 16 | addr,value);
         if (this.sa1) return this.sa1.hostWrite(bank << 16 | addr,value);
         if (this.gsu) return this.gsu.write(bank,addr,value);
         if (this.dsp1 && this.dspPort(bank,addr) === 1) return this.dsp1.write(value);
