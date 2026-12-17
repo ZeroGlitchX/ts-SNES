@@ -56,9 +56,11 @@ Press a button on each gamepad, then open **Gamepad → Set up**. Choose a port 
 
 Theme, Pixel/Smooth/CRT, volume, mute and gamepad preferences use browser storage when available. Switching themes leaves the shell and game display unchanged. For gamepad access, try the local file, HTTPS or localhost.
 
-## Graphics architecture
+## Inside ts-SNES
 
-[How the Super NES renders graphics](assets/snes_architecture.jpg) illustrates the path from the cartridge through both picture processing units to the screen. For details on how ts-SNES draws each scanline, see the [raster model](docs/TECHNICAL.md#raster-model).
+![The 5A22 CPU and DMA channels share bus time. Video, controllers and the separately clocked SPC700 and DSP connect to browser adapters.](assets/snes-architecture.svg)
+
+DMA can pause the CPU while the video and sound hardware keep running. The [timing model](docs/TECHNICAL.md) explains how the emulator schedules these events. The [raster model](docs/TECHNICAL.md#raster-model) follows the picture through each scanline.
 
 ## Build from source
 
