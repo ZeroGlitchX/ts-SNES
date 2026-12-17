@@ -56,6 +56,10 @@ Press a button on each gamepad, then open **Gamepad → Set up**. Choose a port 
 
 Theme, Pixel/Smooth/CRT, volume, mute and gamepad preferences use browser storage when available. Switching themes leaves the shell and game display unchanged. For gamepad access, try the local file, HTTPS or localhost.
 
+## Graphics architecture
+
+[How the Super NES renders graphics](assets/snes_architecture.jpg) illustrates the path from the cartridge through both picture processing units to the screen. For details on how ts-SNES draws each scanline, see the [raster model](docs/TECHNICAL.md#raster-model).
+
 ## Build from source
 
 With Node.js 22 and npm, run the following in the repository directory.
