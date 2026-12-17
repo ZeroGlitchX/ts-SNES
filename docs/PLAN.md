@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Technical design](TECHNICAL.md) · [Hardware references](TECHNICAL.md#hardware-references)
 
-**Status · Milestone 9 implemented, December 16, 2026.** The [console](../index.html) runs Cx4 cartridges. See the [gameplay and restore checks](TECHNICAL.md#milestone-9-results). The next mapping target is ExHiROM. Use desktop browsers for milestone checks. Phone layouts, touch controls and on-device playback are optional follow-ups.
+**[Release v1.0.0](https://github.com/ZeroGlitchX/ts-SNES/releases/tag/v1.0.0) · Milestones 0–10 complete, December 16, 2026.** The [console](../index.html) runs standard ExHiROM cartridges. See the [Tales of Phantasia gameplay and save checks](TECHNICAL.md#milestone-10-results). Use desktop browsers for milestone checks. Phone layouts, touch controls and on-device playback are optional follow-ups.
 
 ## First playable target
 
@@ -109,9 +109,17 @@ Use **Super Mario World** for the first local playthrough. From cold power-on, r
 
 **Verified** — The [Cx4 tests](../tests/cx4.test.mjs) and [gameplay checks](TECHNICAL.md#mega-man-x2-and-x3-gameplay) passed. The inspector verified 82 of 83 local reset vectors and entry bytes. Physical comparison of bus timing and later game effects remains open.
 
-## Next checks
+### 10. Map ExHiROM cartridges
 
-- Review the presentation of nonfatal map and checksum warnings. The previous Donkey Kong Country image with map byte `$92` is no longer in the test set. Keep the details available for diagnosing modified or damaged images.
-- Test ExHiROM separately from cartridge processors. Use the six MiB Tales of Phantasia image to check the header, reset bank, both ROM regions and mirroring before gameplay and save checks.
+- [x] Follow Nintendo’s Mode 25 header and reset map. Keep high-bank timing under CPU control and distinguish the two ROM regions.
+- [x] Test raw and copier-prefixed images, mirrored checksums, 5, 6 and 8 MiB layouts, and the SHVC-LJ3M save RAM window.
+- [x] Verify a 600-step opening battle replay in Node and desktop Chrome. Reach the world map in Tales of Phantasia, save in-game and resume after a reload.
+- [x] Preserve earlier save identifiers and compare representative LoROM, HiROM and Cx4 games with Milestone 9.
+
+**Verified** — The [inspector](../scripts/inspect.mjs) verified reset vectors and entry bytes for 99 of 99 local files. The [gameplay checks](TECHNICAL.md#tales-of-phantasia-gameplay) cover the English translation. Other boards that add hardware such as S-RTC need separate support.
+
+## Further checks
+
+Keep cartridge warnings available for diagnosing modified or damaged files. The current Donkey Kong Country Rev 2 image passes validation. The local Tales of Phantasia translation runs with two nonfatal checksum warnings.
 
 Keep later boards, accessories and 1CHIP differences in separate test groups. A recognized board, a boot, a title screen, interactive play and verified save restoration are distinct results.

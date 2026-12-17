@@ -1,9 +1,11 @@
 import { hash } from "fast-sha256";
+import type { Mapping } from "./cartridge.js";
 import { Snes } from "./snes.js";
 
 // No property names, object graphs, ROM, boot firmware, host queues
 // or callbacks come from the file. All lengths follow from the current board.
 const header = 84, digest = 32;
+const mappingId: Record<Mapping, number> = {LoROM:0, HiROM:1, ExHiROM:2};
 const byteOrder = new Uint8Array(new Uint16Array([1]).buffer)[0];
 type Kind = "slot" | "battery";
 
@@ -16,7 +18,7 @@ function envelope(machine: Snes, kind: Kind, length: number, input?: Uint8Array)
     const bytes = input ?? new Uint8Array(size);
     if (!(bytes instanceof Uint8Array) || bytes.length !== size) throw new Error("Incorrect save size");
     const meta = new Uint8Array(header);
-    meta.set([0x53,0x4e,0x45,0x53, version, kind === "slot" ? 1 : 2, cart.header.mapping === "LoROM" ? 0 : 1]);
+    meta.set([0x53,0x4e,0x45,0x53, version, kind === "slot" ? 1 : 2, mappingId[cart.header.mapping]]);
     const view = new DataView(meta.buffer);
     view.setUint32(8, size, true);
     view.setUint32(12, cart.ramSize, true);

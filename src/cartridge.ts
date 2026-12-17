@@ -154,7 +154,7 @@ function expansion(h: Candidate, maker: number): string {
 }
 
 function unsupported(h: Candidate, subtype: number, maker: number): string | undefined {
-    if (h.mapping === "ExHiROM") return "ExHiROM";
+    if (h.mapping === "ExHiROM" && h.mapByte !== 0x25 && h.mapByte !== 0x35) return "ExHiROM variant";
     if (h.mapByte === 0x23) {
         if (h.mapping === "LoROM" && (h.chipset === 0x34 || h.chipset === 0x35)) return;
         return "SA-1 variant";
@@ -210,7 +210,9 @@ export class Cartridge {
         if (board) throw new CartridgeError(board + " cartridges are not supported yet.", candidates);
         const sa1 = h.mapByte === 0x23;
         if (sa1 && (h.ramCode < 1 || h.ramCode > 8)) throw new CartridgeError("Unsupported SA-1 BW-RAM size.", candidates);
-        if (!sa1 && this.romSize > 0x400000) throw new CartridgeError("This mapping exceeds 4 MiB.", candidates);
+        if (!sa1 && h.mapping !== "ExHiROM" && this.romSize > 0x400000) {
+            throw new CartridgeError("This mapping exceeds 4 MiB.", candidates);
+        }
         const cx4 = h.chipset === 0xf3;
         if (cx4 && (this.romSize > 0x200000 || h.ramCode || image[h.prefix+h.offset-3])) {
             throw new CartridgeError("Unsupported Cx4 memory layout.", candidates);
@@ -277,8 +279,10 @@ export class Cartridge {
         if (!this.ram.length) return -1;
         if (this.header.mapping === "LoROM") {
             if ((bank & 0x70) === 0x70 && addr < 0x8000) return ((bank << 15) | addr) & (this.ram.length - 1);
-        } else if ((bank & 0x60) === 0x20 && addr >= 0x6000 && addr < 0x8000) {
-            return ((bank << 13) | (addr & 0x1fff)) & (this.ram.length - 1);
+        } else if (addr >= 0x6000 && addr < 0x8000) {
+            // SHVC-LJ3M exposes SRAM in $80–BF. Ordinary HiROM uses $20–3F and $A0–BF.
+            const selected = this.header.mapping === "ExHiROM" ? (bank & 0xc0) === 0x80 : (bank & 0x60) === 0x20;
+            if (selected) return ((bank << 13) | (addr & 0x1fff)) & (this.ram.length - 1);
         }
         return -1;
     }
@@ -295,9 +299,13 @@ export class Cartridge {
         const ram = this.ramOffset(bank, addr);
         if (ram >= 0) return this.ram[ram];
         if (addr < 0x8000 && !(bank & 0x40)) return;
-        const offset = this.header.mapping === "LoROM"
+        const mapping = this.header.mapping;
+        let offset = mapping === "LoROM"
             ? ((bank & 0x7f) << 15) | (addr & 0x7fff)
             : ((bank & 0x3f) << 16) | addr;
+        // Mode 25 routes inverted CPU A23 to ROM A22. Bank $00 resets
+        // from the second chip, which mirrors independently of the first.
+        if (mapping === "ExHiROM" && bank < 0x80) offset |= 0x400000;
         return this.rom[mirror(offset, this.romSize)];
     }
 

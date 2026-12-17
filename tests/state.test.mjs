@@ -5,7 +5,7 @@ import { brotliDecompressSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { Snes, Session } from "../dist/snes.js";
 import { loadBattery, loadState, saveBattery, saveState } from "../dist/state.js";
-import { batteryProbe, probe } from "./probe.mjs";
+import { batteryProbe, exHiRomProbe, probe } from "./probe.mjs";
 import { loopImage } from "./sound-probe.mjs";
 import { scene } from "./scene.mjs";
 
@@ -148,4 +148,29 @@ test("a late battery read cannot replace a newer selection or resurrect an eject
         assert.equal(await pending,undefined);
         assert.equal(session.machine?.cartridge.header.mapping,eject ? undefined : "HiROM");
     }
+});
+
+test("ExHiROM executes across both ROMs and preserves slots and SRAM across copier headers", () => {
+    const m = new Snes(exHiRomProbe(true));
+    // Stop just after JSL from $00 into the first ROM, with a return address on the stack.
+    assert.equal(m.runUntil(s => s.cpu.address === 0xc08000,4),4);
+    const slot = saveState(m);
+    assert.equal(slot[4],1);
+    assert.equal(slot[6],2);
+    const other = new Snes(exHiRomProbe());
+    const restored = loadState(other,slot);
+    for (const machine of [m,restored]) {
+        machine.runField();
+        assert.equal(machine.bus.peek(0xb06000),21);
+        assert.equal(machine.runField().pixels[0],21);
+    }
+    assert.ok(identical(saveState(m),saveState(restored)));
+    const battery = saveBattery(m);
+    assert.equal(battery[6],2);
+    loadBattery(other,battery);
+    assert.equal(other.bus.peek(0x806000),21);
+    assert.ok(identical(battery,saveBattery(other)));
+    slot[6] = battery[6] = 1;
+    assert.throws(() => loadBattery(m,battery),/profile/);
+    assert.throws(() => loadState(m,slot),/profile/);
 });

@@ -4,12 +4,12 @@ import { Trace } from "../dist/bus.js";
 import { Snes } from "../dist/snes.js";
 import { probe, program } from "./probe.mjs";
 
-test("the four reset probes reproduce the same ordered bus trace", () => {
+test("the six reset probes reproduce the same ordered bus trace", () => {
     const ticks = [16,30,44,58,80,104,152,174,190,230];
     const offsets = [0,1,2,3,5,8,12,14,16,20];
     const costs = [14,14,14,22,24,48,22,16,40,22];
     let first;
-    for (const mapping of ["LoROM","HiROM"]) for (const prefix of [false,true]) {
+    for (const mapping of ["LoROM","HiROM","ExHiROM"]) for (const prefix of [false,true]) {
         const trace = new Trace();
         const snes = new Snes(probe(mapping,{prefix}),{trace});
         const {cpu,bus} = snes;

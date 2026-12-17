@@ -5,7 +5,7 @@ import { probe, interruptProbe } from "../tests/probe.mjs";
 
 const hex = (value, width = 2) => "$" + value.toString(16).toUpperCase().padStart(width, "0");
 let reference;
-for (const mapping of ["LoROM", "HiROM"]) {
+for (const mapping of ["LoROM", "HiROM", "ExHiROM"]) {
     let identity;
     for (const prefix of [false, true]) {
         const trace = new Trace();
@@ -28,7 +28,7 @@ for (const mapping of ["LoROM", "HiROM"]) {
             bus.ticks, "master ticks, WRAM", bytes.map(n => hex(n)).join(" "));
     }
 }
-console.log("\nAll four traces match. Instruction rows summarize the preceding cycles.");
+console.log("\nAll six traces match. Instruction rows summarize the preceding cycles.");
 for (const e of reference) {
     const time = String(e.tick).padStart(3) + " +" + String(e.clocks).padStart(2);
     const detail = e.kind === "instruction" ? hex(e.address, 6) + " " + hex(e.opcode) + " → " + hex(e.next, 6)

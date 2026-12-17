@@ -29,7 +29,9 @@ export function header(bytes, mapping, { chipset = 0, ramCode = 0, vector = 0x80
     return h;
 }
 
-export function probe(mapping = "LoROM", { prefix = false, code = program, size = 65536, ...options } = {}) {
+export function probe(mapping = "LoROM", {
+    prefix = false, code = program, size = mapping === "ExHiROM" ? 0x600000 : 65536, blocks = [], ...options
+} = {}) {
     const start = prefix ? 512 : 0;
     const image = Buffer.alloc(size + start, 0xea);
     if (prefix) image.fill(0x42, 0, start);
@@ -37,6 +39,7 @@ export function probe(mapping = "LoROM", { prefix = false, code = program, size 
     const h = header(rom, mapping, options);
     const entry = h.byteOffset - rom.byteOffset - 0xffc0 + h.getUint16(60, true);
     rom.set(code, entry);
+    for (const [offset, data] of blocks) rom.set(data,offset);
     // Fixture images use one power-of-two region or two chips of unequal size.
     const block = 2 ** Math.floor(Math.log2(size));
     const copies = size === block ? 0 : block / (size - block);
@@ -45,6 +48,23 @@ export function probe(mapping = "LoROM", { prefix = false, code = program, size 
     h.setUint16(28, sum ^ 0xffff, true);
     h.setUint16(30, sum, true);
     return image;
+}
+
+// Mode 25 starts on the second ROM, calls the first, then adds the same
+// byte through two mirrors of the second. Send the SRAM result to CGRAM.
+export function exHiRomProbe(prefix = false) {
+    return probe("ExHiROM", {prefix,chipset:2,ramCode:3,region:0,code:[
+        0x78,0xa9,0x80,0x8d,0x00,0x21,       // SEI, force blank
+        0x22,0x00,0x80,0xc0,                 // JSL $C0:8000
+        0x18,0x6f,0x10,0x00,0x40,            // CLC, ADC.l $40:0010
+        0x6f,0x10,0x00,0x60,                 // ADC.l $60:0010
+        0x8f,0x00,0x60,0x80,0xaf,0x00,0x60,0xbf,
+        0x9c,0x21,0x21,0x8d,0x22,0x21,0x9c,0x22,0x21,
+        0xa9,15,0x8d,0x00,0x21,0x80,0xfe
+    ],blocks:[
+        [0x8000,[0xaf,0xff,0xff,0xff,0x6b]], // LDA.l $FF:FFFF, RTL
+        [0x3fffff,[3]], [0x400010,[9]]
+    ]});
 }
 
 // Native-mode integration probe. DMA repeats the first ROM byte 38,400 times

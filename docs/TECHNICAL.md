@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Implementation plan](PLAN.md) · [Hardware references](#hardware-references)
 
-**Milestone 9 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results), [DSP-1 results](#milestone-6-results), [Super FX results](#milestone-7-results), [SA-1 results](#milestone-8-results) and [Cx4 results](#milestone-9-results).
+**Milestone 10 · December 16, 2026.** The same TypeScript machine runs cartridges in Node and the browser. See the [raster model](#raster-model), [sound computer](#sound-and-boot), [saves](#milestone-5-results), [DSP-1 results](#milestone-6-results), [Super FX results](#milestone-7-results), [SA-1 results](#milestone-8-results), [Cx4 results](#milestone-9-results) and [ExHiROM results](#milestone-10-results).
 
 ## Console preview
 
@@ -124,7 +124,7 @@ The 75 accepted images had distinct hashes. Five had warnings, including four re
 
 ## Reset probe
 
-Generate a 64 KiB cartridge with a valid header and a [reset vector](https://snes.nesdev.org/wiki/CPU_vectors) pointing to `$00:8000`. Put the program at payload offset `$0000` for LoROM or `$8000` for HiROM. Store the vector at `$7FFC` or `$FFFC` respectively. Trace the little-endian vector reads and the first opcode fetch.
+Generate a 64 KiB LoROM or HiROM image or a 6 MiB ExHiROM image with a [reset vector](https://snes.nesdev.org/wiki/CPU_vectors) pointing to `$00:8000`. In that order, the program starts at payload offsets `$0000`, `$8000` and `$408000`. The vector offsets are `$7FFC`, `$FFFC` and `$40FFFC`. Trace the little-endian vector reads and the first opcode fetch.
 
 ```asm
         SEI
@@ -143,7 +143,7 @@ Stop on the first taken branch. Expect native mode, 8-bit accumulator, 16-bit in
 
 ### Reproduce the trace
 
-Run `npm run trace` to build and execute [the diagnostic](../scripts/trace.mjs). [The fixture](../tests/probe.mjs) creates all four inputs in memory. [The boot tests](../tests/boot.test.mjs) independently assert addresses, bytes, instruction boundaries, clocks and flags. A trace has a configurable event limit with a dropped-event count. An optional event filter keeps a long transfer from consuming space reserved for interrupt edges.
+Run `npm run trace` to build and execute [the diagnostic](../scripts/trace.mjs). [The fixture](../tests/probe.mjs) creates all six inputs in memory. [The boot tests](../tests/boot.test.mjs) independently assert addresses, bytes, instruction boundaries, clocks and flags. A trace has a configurable event limit with a dropped-event count. An optional event filter keeps a long transfer from consuming space reserved for interrupt edges.
 
 | Observation | Expected and measured |
 | --- | --- |
@@ -508,6 +508,36 @@ In separate 600-field gameplay intervals on an AMD Ryzen 7 260, the offline desk
 The Super Mario RPG replay preserved its Milestone 8 hashes. The [inspector](../scripts/inspect.mjs) verified reset vectors and entry bytes for 82 distinct payloads in 83 local files. Three accepted images carry header warnings. Tales of Phantasia requires ExHiROM mapping.
 
 The current copies of Super Mario All-Stars and Donkey Kong Country (USA, Rev 2) pass the checksum and map checks in both Milestone 8 and Milestone 9. The latter has map byte `$31`. For each image, the first 600 steps produced matching pictures, stereo samples, master times and final snapshots across these two builds. The warning rules are unchanged.
+
+## Milestone 10 results
+
+### Mode 25 ROM and SRAM
+
+[Nintendo Book I](https://archive.org/stream/SNESDevManual/book1_djvu.txt), §1-2 and Figure 2-21-4, places Mode 25 registration data at `$40FFB0–40FFDF`. The [loader](../src/cartridge.ts) checks the title at `$40FFC0`, accepts map bytes `$25` and `$35`, and reads the reset vector from `$40FFFC`. Offsets refer to the payload after removal of an optional 512-byte copier prefix. These boards use the normal CPU and DMA buses and have no additional processor. Add-ons such as S-RTC remain unsupported.
+
+The [SNESdev map](https://snes.nesdev.org/wiki/ExHiROM) describes inverted address line A23. [SNES Central’s SHVC-LJ3M board entry](https://snescentral.com/pcbboards.php?chip=SHVC-LJ3M-01) and the [Fullsnes HiROM tables](https://patrickjohnston.org/ASM/ROM%20data/snestek.htm) identify the save RAM window used by Tales of Phantasia.
+
+| CPU addresses | Backing storage |
+| --- | --- |
+| `$C0–FF:0000–FFFF` and `$80–BF:8000–FFFF` | First 4 MiB of ROM, with only the upper halves visible in system banks |
+| `$40–7D:0000–FFFF` and `$00–3F:8000–FFFF` | Remaining ROM from offset `$400000`, including the bank-zero header and vectors |
+| `$80–BF:6000–7FFF` | Cartridge RAM, mirrored at the physical RAM size |
+| `$7E–7F:0000–FFFF` | Console WRAM, with priority over cartridge space |
+
+A 6 MiB file has a 4 MiB region followed by a 2 MiB region that appears twice in the address space and the checksum. The existing mirror function handles both chip sizes without padding the file. FastROM access still requires the CPU to enable high-bank speed through `$420D`.
+
+The [generated map tests](../tests/cartridge.test.mjs) exercise 5, 6 and 8 MiB layouts, a duplicated header, ROM mirrors, WRAM, SRAM, open bus and timing. [All six reset traces](#reset-probe) match. A [generated cartridge](../tests/probe.mjs) calls the first ROM from the second, reads the last byte of the first and adds a mirrored byte twice. It writes 21 to SRAM and reads it back through another bank to set the backdrop. The [save test](../tests/state.test.mjs) resumes this program inside the call. Format 1 retains mapping IDs 0 and 1 for LoROM and HiROM and assigns 2 to ExHiROM for slots and batteries.
+
+### Tales of Phantasia gameplay
+
+The local DeJap English translation has a 512-byte copier prefix, a 6 MiB payload, map byte `$35`, NTSC-J timing, 8 KiB of battery RAM and reset address `$00:F01A`. Its header has an invalid checksum pair and the stored checksum differs from the mirrored sum. Both warnings remain visible. The emulator leaves the payload intact.
+
+- Run `npm run replay -- "roms/Tales of Phantasia.smc" phantasia` with the matching translation. The [replay](../scripts/replay.mjs) starts a game, accepts the default name and covers indices 2,740–3,339 of the opening battle. Node 22.22.1 and offline Chrome 159.0.8154.58 agreed on video, audio, master time and state at all 600 steps. The last tick was 1,196,104,004. Final hashes were 3716168708 / 2232060581 / 1912965467 for video, audio and state. The interval contained 319,474 nonzero stereo pairs.
+- A longer input run crossed the town bridge, passed the gate and reached the world map. A 1,257,403-byte snapshot from the town at master tick 5,899,040,568 loaded on the same image without its copier prefix. The next 600 steps matched across both copies for geometry, pixels, audio samples and time. The final snapshots were byte-identical. An in-game save in the first file survived a separate battery transfer and a cold boot through Continue.
+- An isolated offline desktop Chrome profile started from the world map menu using a local snapshot. Saving through the game, reloading the page and choosing Continue returned to the world map. Over 601 fields the standalone page ran at 1.002× speed with zero audio underruns. The reported median and 95th percentile execution times were 5.7 and 7.9 ms. After another reload, emulator slot 6 resumed from tick 683,641,168.
+- The inspector verified reset vectors and entry bytes for 99 distinct images in 99 local files, five with warnings. For Chrono Trigger, Super Mario World and Mega Man X2, the first 600 steps matched Milestone 9 for video, audio, master times and final snapshots.
+
+**Limits** — This verifies an English translation through the first world map. The original Japanese release, full playthrough, physical cartridge timing and alternate board wiring remain unverified. A successful reset-vector check alone does not establish gameplay compatibility.
 
 ## Verification and performance
 

@@ -3,7 +3,7 @@ import { chromium, devices } from "playwright-core";
 import { pathToFileURL } from "node:url";
 import { toneProbe } from "./sound-probe.mjs";
 import { scene } from "./scene.mjs";
-import { probe, batteryProbe, dsp1Probe, gsuProbe, sa1Probe, cx4Probe } from "./probe.mjs";
+import { probe, batteryProbe, dsp1Probe, gsuProbe, sa1Probe, cx4Probe, exHiRomProbe } from "./probe.mjs";
 import { mkdir, readFile } from "node:fs/promises";
 
 const mobile = process.argv.includes("--mobile");
@@ -235,7 +235,8 @@ async function check(path, standalone) {
         [dsp1Probe(),"HiROM · 64 KiB · NTSC-U · DSP-1"],
         [gsuProbe(),"LoROM · 64 KiB · NTSC-U · Super FX"],
         [sa1Probe(),"LoROM · 64 KiB · NTSC-U · SA-1"],
-        [cx4Probe(),"LoROM · 64 KiB · NTSC-U · Cx4"]
+        [cx4Probe(),"LoROM · 64 KiB · NTSC-U · Cx4"],
+        [exHiRomProbe(true),"ExHiROM · 6144 KiB · NTSC-J"]
     ]) {
         await select("Math.sfc",image);
         await has("#info-title:text-is('Math.sfc')");

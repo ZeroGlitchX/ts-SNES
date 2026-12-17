@@ -69,6 +69,11 @@ function megaMan(start, ...menu) {
     return {start,keys};
 }
 const sequences = {
+    // English translation, accept the default name and enter the opening battle.
+    phantasia: {start:2740, keys:[
+        ...presses(bits.start,250,430,610,790,970,1150,1330,1510,1690,1870),
+        ...Array.from({length:17},(_,i) => [1960+85*i,6,bits.a])
+    ]},
     x2: megaMan(2230,1190,1420,1650),
     x3: megaMan(3300,1450,2100,2700,3200),
     world: {start:2100, keys:[

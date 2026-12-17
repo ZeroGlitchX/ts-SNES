@@ -55,14 +55,15 @@ test("tied headers require a mapping override, mismatched duplicates lose", () =
     assert.throws(() => new Cartridge(data,"HiROM"),/Invalid HiROM/);
 });
 
-test("extra chips and ExHiROM report the unsupported board", () => {
+test("unsupported add-ons are rejected even on a recognized map", () => {
     for (const [chipset, name] of [[5,/DSP-2/], [0x16,/Super FX/], [0x35,/SA-1/], [0xf3,/Cx4/]]) {
         const data = probe("LoROM",{chipset});
         data[0x7fbf] = 0x10;
         assert.throws(() => new Snes(data), name);
     }
-    const ex = probe("ExHiROM", {size:6*1024*1024});
-    assert.throws(() => new Snes(ex), /ExHiROM/);
+    assert.throws(() => new Snes(probe("ExHiROM",{chipset:0x55})), /S-RTC/);
+    assert.throws(() => new Snes(probe("HiROM",{size:0x600000})), /exceeds 4 MiB/);
+    assert.throws(() => new Snes(probe("ExHiROM",{mapByte:0x92})), /ExHiROM variant/);
     assert.throws(() => new Snes(probe("HiROM",{chipset:2,ramCode:255})), /RAM size/);
 });
 
@@ -138,4 +139,97 @@ test("FastROM header is a hint and does not enable fast access on reset", () => 
     assert.equal(bus.ticks,16);
     assert.equal(bus.read(0x808000),0x78);
     assert.equal(bus.ticks,24);
+});
+
+test("Mode 25 resets on the second chip even with a duplicate header in the first", () => {
+    const image = probe("ExHiROM",{prefix:true,region:0});
+    const rom = image.subarray(512);
+    rom.copy(rom,0xffc0,0x40ffc0,0x410000);
+    rom[0x8000] = 0xdb;
+    const {cpu,bus,cartridge:cart} = new Snes(image);
+    assert.equal(cart.header.mapping,"ExHiROM");
+    assert.equal(cart.header.offset,0x40ffc0);
+    assert.equal(cart.header.prefix,512);
+    assert.equal(cart.header.vector,cpu.address);
+    assert.equal(bus.peek(0x008000),0x78);
+    assert.equal(bus.peek(0x808000),0xdb);
+    assert.equal(bus.peek(0xc08000),0xdb);
+    assert.equal(bus.dmaRead(0x408000),0x78);
+    assert.equal(bus.dmaRead(0x808000),0xdb);
+    assert.equal(bus.clock.region,"NTSC-J");
+    assert.throws(() => new Cartridge(image,"HiROM"),/Invalid HiROM/);
+    assert.equal(new Cartridge(image,"ExHiROM").identity,cart.identity);
+    assert.throws(() => new Cartridge(image.subarray(0,512+0x400000)),CartridgeError);
+});
+
+test("ExHiROM divides banks by A23 and mirrors only the trailing chip", () => {
+    for (const size of [0x500000,0x600000,0x800000]) {
+        const blocks = [];
+        const banks = size >>> 16;
+        for (let i=0;i<banks;i++) {
+            blocks.push([i*65536,[i]],[i*65536+0x8123,[i]],[i*65536+65535,[i]]);
+        }
+        const {bus,cartridge} = new Snes(probe("ExHiROM",{size,blocks}));
+        assert.deepEqual(cartridge.header.warnings,[]);
+        for (let i=0;i<64;i++) {
+            const tail = 64 + i % (banks-64);
+            assert.equal(bus.peek((i<<16) | 0x8123),tail);
+            assert.equal(bus.peek((i<<16) | 0x808123),i);
+            assert.equal(bus.peek((i<<16) | 0xc00000),i);
+            assert.equal(bus.peek((i<<16) | 0xc0ffff),i);
+            if (i < 62) {
+                assert.equal(bus.peek((i<<16) | 0x400000),tail);
+                assert.equal(bus.peek((i<<16) | 0x40ffff),tail);
+            }
+        }
+        bus.write(0x7e8123,0x98);
+        bus.write(0x7f8123,0x87);
+        bus.write(0x3f8123,0);
+        assert.equal(bus.peek(0x7e8123),0x98);
+        assert.equal(bus.peek(0x7f8123),0x87);
+        assert.equal(bus.peek(0x3f8123),banks-1);
+    }
+});
+
+test("ExHiROM checksum counts 4 MiB once and the trailing 2 MiB twice", () => {
+    const rom = probe("ExHiROM");
+    const sum = part => part.reduce((v,b) => v+b,0);
+    const expected = (sum(rom.subarray(0,0x400000)) + 2*sum(rom.subarray(0x400000))) & 65535;
+    assert.equal(rom.readUInt16LE(0x40ffde),expected);
+    assert.equal(mirroredChecksum(rom),expected);
+    rom[0x500000]--;
+    const {header} = new Cartridge(rom);
+    assert.equal(header.computed,(expected-2) & 65535);
+    assert.deepEqual(header.warnings,["Payload checksum mismatch"]);
+});
+
+test("Mode 25 SRAM uses $80–BF and leaves low system banks undriven", () => {
+    const {bus,cartridge} = new Snes(probe("ExHiROM",{chipset:2,ramCode:3}));
+    assert.equal(cartridge.ramSize,8192);
+    bus.write(0x806000,0x12);
+    bus.write(0xbf7fff,0x34);
+    bus.write(0x206000,0x56);
+    assert.equal(bus.peek(0x206000),0x56); // open bus
+    assert.equal(bus.read(0xb06000),0x12);
+    assert.equal(bus.peek(0x206000),0x12);
+    assert.equal(bus.peek(0x807fff),0x34);
+    assert.equal(bus.peek(0x406000),0xea);
+    assert.equal(bus.peek(0xc07fff),0xea);
+    assert.equal(cartridge.read(0x3f,0x7fff),undefined);
+    assert.equal(cartridge.read(0x80,0x5fff),undefined);
+});
+
+test("both Mode 25 speed hints require MEMSEL and keep the second ROM at eight ticks", () => {
+    for (const mapByte of [0x25,0x35]) {
+        const {bus,cartridge} = new Snes(probe("ExHiROM",{mapByte}));
+        assert.equal(cartridge.header.speed,mapByte === 0x25 ? "SlowROM" : "FastROM");
+        const cost = address => {
+            const start = bus.ticks;
+            bus.read(address);
+            return bus.ticks-start;
+        };
+        assert.equal(cost(0xc00000),8);
+        bus.write(0x420d,1);
+        assert.deepEqual([0xc00000,0x808000,0x408000,0x008000].map(cost),[6,6,8,8]);
+    }
 });
